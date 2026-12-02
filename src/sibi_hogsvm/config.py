@@ -39,6 +39,8 @@ class SplitConfig(BaseModel):
 class ServeConfig(BaseModel):
     max_upload_mb: int = 5
     default_top_k: int = 3
+    model_id: str = "hogsvm-sibi-64-v1"
+    trained_on: list[str] = ["sibi"]
 
 
 class Config(BaseModel):
