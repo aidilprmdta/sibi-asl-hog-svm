@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# SIBI HOG-SVM project artifacts (dataset besar & model tidak masuk git)
+data/raw/
+data/processed/
+artifacts/
+.feature_cache/
+MANIFEST.csv
