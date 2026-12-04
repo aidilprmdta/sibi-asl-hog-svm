@@ -58,7 +58,19 @@ def _command_train(args: argparse.Namespace) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
-    X, y, groups = _load_features(rows, cfg)
+    if args.cache:
+        cache_dir = Path(args.cache)
+        x_files = sorted(cache_dir.glob("*_X.npy"))
+        if not x_files:
+            print(f"ERROR: cache HOG tidak ditemukan di {cache_dir}",
+                  file=sys.stderr)
+            return 2
+        stem = x_files[-1].name[:-6]
+        X = np.load(x_files[-1])
+        y = np.load(cache_dir / f"{stem}_y.npy")
+        groups = np.load(cache_dir / f"{stem}_groups.npy")
+    else:
+        X, y, groups = _load_features(rows, cfg)
     train_idx, test_idx = train_test_split(
         np.arange(len(y)), test_size=cfg.split.test_size,
         stratify=y, random_state=cfg.seed,
@@ -140,6 +152,8 @@ def build_parser() -> argparse.ArgumentParser:
     train.add_argument("--manifest", required=True)
     train.add_argument("--config", default="configs/default.yaml")
     train.add_argument("--output", default="artifacts/models/hogsvm-sibi-64-v1")
+    train.add_argument("--cache", default=None,
+                       help="Folder cache HOG (.npy)")
     train.set_defaults(func=_command_train)
 
     api = sub.add_parser("api", help="Jalankan API FastAPI")
