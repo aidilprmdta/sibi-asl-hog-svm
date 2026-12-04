@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sibi-hogsvm"
+version = "0.1.0"
+description = "HOG-SVM static SIBI/ASL alphabet recognition"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi",
+  "joblib",
+  "kagglehub",
+  "numpy",
+  "opencv-python-headless",
+  "pandas",
+  "pydantic>=2",
+  "python-multipart",
+  "pyyaml",
+  "requests",
+  "scikit-image",
+  "scikit-learn",
+  "streamlit",
+  "uvicorn",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-cov", "httpx"]
+
+[project.scripts]
+sibi-hogsvm = "sibi_hogsvm.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

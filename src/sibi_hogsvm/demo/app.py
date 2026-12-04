@@ -1,24 +1,15 @@
 """Streamlit demo for the SIBI HOG-SVM API."""
 from __future__ import annotations
 
-import io
-
-import requests
 import streamlit as st
 
+try:
+    from .client import predict_image
+except ImportError:
+    from sibi_hogsvm.demo.client import predict_image
+
 API_BASE = st.secrets.get("API_BASE", "http://localhost:8000")
-CONFIDENCE_THRESHOLD = 0.6
-
-
-def _predict(file_bytes: bytes, name: str):
-    resp = requests.post(
-        f"{API_BASE}/v1/predict",
-        files={"file": (name, file_bytes)},
-        data={"top_k": "3"},
-        timeout=20,
-    )
-    resp.raise_for_status()
-    return resp.json()
+CONFIDENCE_THRESHOLD = float(st.secrets.get("CONFIDENCE_THRESHOLD", "0.6"))
 
 
 st.set_page_config(page_title="SIBI/ASL HOG-SVM", page_icon="✋")
@@ -37,21 +28,32 @@ source = cam if cam is not None else uploaded
 if source is None:
     st.stop()
 
+col1, col2 = st.columns(2)
+with col1:
+    top_k = st.select_slider("Jumlah kandidat", options=[1, 2, 3, 4, 5], value=3)
+with col2:
+    crop = st.selectbox("Praproses", ("none", "auto"),
+                        format_func=lambda value:
+                        "Tanpa pemotongan" if value == "none"
+                        else "Deteksi tangan otomatis")
+
 image_bytes = source.getvalue()
 if st.button("Coba lagi"):
     st.rerun()
 
-try:
-    with st.spinner("Memprediksi..."):
-        result = _predict(image_bytes, source.name)
-except (requests.ConnectionError, requests.HTTPError) as exc:
-    message = "Layanan tidak tersedia."
-    if hasattr(exc, "response") and exc.response is not None:
-        try:
-            message = exc.response.json()["error"].get("message", message)
-        except Exception:
-            pass
-    st.error(message)
+with st.spinner("Memprediksi..."):
+    result, error = predict_image(
+        API_BASE,
+        image_bytes,
+        getattr(source, "name", "camera.png"),
+        top_k=top_k,
+        crop=crop,
+    )
+
+if error is not None:
+    st.error(error.message)
+    if error.code in {"CONNECTION_ERROR", "REQUEST_TIMEOUT", "MODEL_NOT_LOADED"}:
+        st.caption("Periksa bahwa API sudah berjalan di alamat yang dikonfigurasi.")
     st.button("Coba lagi", on_click=st.rerun)
     st.stop()
 

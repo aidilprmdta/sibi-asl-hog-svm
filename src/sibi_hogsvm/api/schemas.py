@@ -1,12 +1,12 @@
 """Pydantic schemas matching the API contract."""
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Candidate(BaseModel):
     label: str
-    score: float
+    score: float = Field(ge=0.0, le=1.0)
 
 
 class PredictResponse(BaseModel):

@@ -66,6 +66,14 @@ def test_models(client):
     assert r.json()["models"][0]["model_id"] == CFG.serve.model_id
 
 
+def test_predict_model_not_found(client):
+    r = client.post("/v1/predict",
+                    files={"file": ("x.png", _png_bytes(), "image/png")},
+                    data={"model_id": "tidak_ada"})
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "MODEL_NOT_FOUND"
+
+
 def test_predict_ok(client):
     r = client.post("/v1/predict",
                     files={"file": ("x.png", _png_bytes(), "image/png")},

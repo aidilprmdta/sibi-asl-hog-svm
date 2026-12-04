@@ -14,7 +14,6 @@ from ..config import Config
 from .errors import ApiError, register_error_handlers
 from .schemas import Candidate, PredictResponse
 
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 _ALLOWED_MAGIC = {
     b"\xff\xd8\xff": "jpeg",
     b"\x89PNG": "png",
@@ -37,6 +36,7 @@ def create_app(config: Config, predictor=None) -> FastAPI:
                   lifespan=lifespan)
     app.state.config = config
     app.state.predictor = predictor
+    max_upload_bytes = config.serve.max_upload_mb * 1024 * 1024
     app.add_middleware(
         CORSMiddleware, allow_origins=["http://localhost:8501"],
         allow_methods=["*"], allow_headers=["*"])
@@ -64,6 +64,9 @@ def create_app(config: Config, predictor=None) -> FastAPI:
 
     @app.get("/v1/models")
     async def models():
+        svm_params = getattr(predictor, "svm_params", {}) if predictor else {}
+        metrics = getattr(predictor, "metrics", {}) if predictor else {}
+        random_metrics = metrics.get("random_split", {})
         return {"models": [{"model_id": config.serve.model_id,
                              "trained_on": config.serve.trained_on,
                              "input_size": [config.preprocess.size] * 2,
@@ -71,10 +74,18 @@ def create_app(config: Config, predictor=None) -> FastAPI:
                                      "pixels_per_cell": config.hog.pixels_per_cell,
                                      "cells_per_block": config.hog.cells_per_block,
                                      "block_norm": config.hog.block_norm},
-                             "svm": {"kernel": config.svm.kernel,
-                                     "C": None, "gamma": None},
-                             "metrics": {"random_split_accuracy": None,
-                                         "leave_one_signer_out_accuracy": None},
+                             "svm": {"kernel": svm_params.get(
+                                         "kernel", config.svm.kernel),
+                                     "C": svm_params.get("C"),
+                                     "gamma": svm_params.get("gamma")},
+                             "metrics": {
+                                 "random_split_accuracy":
+                                     random_metrics.get("accuracy"),
+                                 "leave_one_signer_out_accuracy":
+                                     metrics.get(
+                                         "leave_one_signer_out_accuracy"
+                                     ),
+                             },
                              "default": True}]}
 
     @app.post("/v1/predict", response_model=PredictResponse)
@@ -82,6 +93,8 @@ def create_app(config: Config, predictor=None) -> FastAPI:
                       model_id: str = Form(None),
                       top_k: int = Form(3),
                       crop: str = Form("none")):
+        if model_id is not None and model_id != config.serve.model_id:
+            raise ApiError(404, "MODEL_NOT_FOUND")
         if crop not in ("none", "auto"):
             raise ApiError(400, "INVALID_PARAMETER",
                            "crop harus 'none' atau 'auto'.")
@@ -90,7 +103,7 @@ def create_app(config: Config, predictor=None) -> FastAPI:
                            "top_k harus antara 1 dan 5.")
 
         data = await file.read()
-        if len(data) > MAX_UPLOAD_BYTES:
+        if len(data) > max_upload_bytes:
             raise ApiError(413, "IMAGE_TOO_LARGE")
         if _detect_format(data) is None:
             raise ApiError(415, "UNSUPPORTED_MEDIA_TYPE")
