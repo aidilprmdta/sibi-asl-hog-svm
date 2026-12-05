@@ -6,10 +6,8 @@ from contextlib import asynccontextmanager
 
 import cv2
 import numpy as np
-from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
+from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-
 from ..config import Config
 from .errors import ApiError, register_error_handlers
 from .schemas import Candidate, PredictResponse
@@ -91,18 +89,21 @@ def create_app(config: Config, predictor=None) -> FastAPI:
     @app.post("/v1/predict", response_model=PredictResponse)
     async def predict(request: Request, file: UploadFile = File(...),
                       model_id: str = Form(None),
-                      top_k: int = Form(3),
+                      top_k: int | None = Form(None),
                       crop: str = Form("none")):
         if model_id is not None and model_id != config.serve.model_id:
             raise ApiError(404, "MODEL_NOT_FOUND")
         if crop not in ("none", "auto"):
             raise ApiError(400, "INVALID_PARAMETER",
                            "crop harus 'none' atau 'auto'.")
-        if not 1 <= top_k <= 5:
+        top_k_value = (
+            top_k if top_k is not None else config.serve.default_top_k
+        )
+        if not 1 <= top_k_value <= 5:
             raise ApiError(400, "INVALID_PARAMETER",
                            "top_k harus antara 1 dan 5.")
 
-        data = await file.read()
+        data = await file.read(max_upload_bytes + 1)
         if len(data) > max_upload_bytes:
             raise ApiError(413, "IMAGE_TOO_LARGE")
         if _detect_format(data) is None:
@@ -116,12 +117,21 @@ def create_app(config: Config, predictor=None) -> FastAPI:
         if app.state.predictor is None:
             raise ApiError(503, "MODEL_NOT_LOADED")
 
-        result = app.state.predictor.predict_topk(img, config, top_k, crop)
+        result = app.state.predictor.predict_topk(
+            img, config, top_k_value, crop
+        )
+        ordered = sorted(
+            result["top_k"],
+            key=lambda candidate: candidate["score"],
+            reverse=True,
+        )[:top_k_value]
+        if len(ordered) != top_k_value:
+            raise ApiError(500, "INTERNAL_ERROR")
         return PredictResponse(
             request_id=request.state.request_id,
             model_id=model_id or config.serve.model_id,
-            prediction=Candidate(**result["prediction"]),
-            top_k=[Candidate(**c) for c in result["top_k"]],
+            prediction=Candidate(**ordered[0]),
+            top_k=[Candidate(**candidate) for candidate in ordered],
             hand_detected=result["hand_detected"],
             inference_ms=result["inference_ms"],
         )

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 
 import numpy as np
+import time
 from sklearn.metrics import (
     accuracy_score,
     confusion_matrix,
@@ -36,15 +37,59 @@ def classification_metrics(
 
 
 def topk_accuracy(scores: np.ndarray, y_true: np.ndarray, k: int = 3) -> float:
+    if scores.ndim != 2 or len(scores) != len(y_true):
+        raise ValueError("scores harus 2D dan jumlah baris harus sama dengan y_true")
+    if not 1 <= k <= scores.shape[1]:
+        raise ValueError("k harus antara 1 dan jumlah kelas")
     top = np.argsort(scores, axis=1)[:, ::-1][:, :k]
     return float(np.mean([y_true[i] in top[i] for i in range(len(y_true))]))
+
+
+def topk_label_accuracy(
+    scores: np.ndarray,
+    y_true: np.ndarray,
+    classes: np.ndarray,
+    k: int = 3,
+) -> float:
+    if scores.ndim != 2 or len(scores) != len(y_true):
+        raise ValueError("scores harus 2D dan jumlah baris harus sama dengan y_true")
+    if scores.shape[1] != len(classes) or not 1 <= k <= len(classes):
+        raise ValueError("dimensi scores/classes atau nilai k tidak valid")
+    top = np.argsort(scores, axis=1)[:, ::-1][:, :k]
+    return float(np.mean([
+        y_true[index] in classes[top[index]]
+        for index in range(len(y_true))
+    ]))
+
+
+def benchmark_predict(predict_fn, X: np.ndarray, repeats: int = 3) -> dict:
+    """Measure per-sample model prediction latency (feature extraction excluded)."""
+    if X.ndim < 2 or len(X) == 0:
+        raise ValueError("X harus berisi setidaknya satu sampel")
+    if repeats < 1:
+        raise ValueError("repeats harus minimal 1")
+    durations = []
+    for _ in range(repeats):
+        for sample in X:
+            start = time.perf_counter()
+            predict_fn(sample.reshape(1, -1))
+            durations.append((time.perf_counter() - start) * 1000.0)
+    ordered = sorted(durations)
+    p95 = ordered[min(len(ordered) - 1, int(np.ceil(0.95 * len(ordered))) - 1)]
+    return {"mean_ms": float(np.mean(durations)),
+            "p95_ms": float(p95)}
 
 
 def similar_sign_mistakes(
     y_true: np.ndarray,
     y_pred: np.ndarray,
 ) -> list[dict]:
-    pairs = Counter((int(a), int(b)) for a, b in zip(y_true, y_pred) if a != b)
+    pairs = Counter(
+        (a.item() if hasattr(a, "item") else a,
+         b.item() if hasattr(b, "item") else b)
+        for a, b in zip(y_true, y_pred)
+        if a != b
+    )
     total = sum(pairs.values())
     return [
         {"true": true, "predicted": pred, "count": count,

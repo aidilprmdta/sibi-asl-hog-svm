@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 from pathlib import Path
 
 import cv2
@@ -11,6 +12,26 @@ from ..config import Config
 
 class ManifestError(ValueError):
     pass
+
+
+def file_hash(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def manifest_fingerprint(rows: list[dict[str, str]]) -> str:
+    digest = hashlib.sha256()
+    for row in rows:
+        image_hash = file_hash(Path(row["path"]))
+        payload = "\0".join(
+            (image_hash, row["label"], row["signer_id"], row["dataset"])
+        )
+        digest.update(payload.encode("utf-8"))
+        digest.update(b"\n")
+    return digest.hexdigest()
 
 
 def read_manifest(path: str | Path) -> list[dict[str, str]]:
@@ -26,6 +47,7 @@ def read_manifest(path: str | Path) -> list[dict[str, str]]:
 
         rows = []
         seen_paths: set[str] = set()
+        seen_hashes: set[str] = set()
         allowed = set(Config().labels)
         base_dir = manifest_path.parent
 
@@ -50,6 +72,10 @@ def read_manifest(path: str | Path) -> list[dict[str, str]]:
                 raise ManifestError(
                     f"Baris {line_number}: signer_id kosong"
                 )
+            if not dataset:
+                raise ManifestError(
+                    f"Baris {line_number}: dataset kosong"
+                )
 
             image_path = Path(raw_path)
             if not image_path.is_absolute():
@@ -63,6 +89,12 @@ def read_manifest(path: str | Path) -> list[dict[str, str]]:
                 raise ManifestError(
                     f"Baris {line_number}: file bukan gambar yang dapat dibaca: {raw_path}"
                 )
+            digest = file_hash(image_path)
+            if digest in seen_hashes:
+                raise ManifestError(
+                    f"Baris {line_number}: isi file duplikat: {raw_path}"
+                )
+            seen_hashes.add(digest)
 
             rows.append({
                 "path": str(image_path),

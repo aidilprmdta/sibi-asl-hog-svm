@@ -26,6 +26,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest", "pytest-cov", "httpx"]
+cnn = ["torch"]
 
 [project.scripts]
 sibi-hogsvm = "sibi_hogsvm.cli:main"

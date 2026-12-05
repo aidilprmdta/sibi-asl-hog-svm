@@ -1,6 +1,9 @@
 """Dataset splits: random, LOSO, and leakage checks."""
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
+
 from sklearn.model_selection import LeaveOneGroupOut, train_test_split
 
 
@@ -23,3 +26,22 @@ def check_leakage(train_paths, test_paths):
     overlap = set(train_paths) & set(test_paths)
     if overlap:
         raise ValueError(f"Leakage: {len(overlap)} path(s) shared between folds")
+
+
+def file_hash(path: str | Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def check_content_leakage(train_paths, test_paths):
+    """Raise if identical file contents occur in train and test sets."""
+    train_hashes = {file_hash(path) for path in train_paths}
+    test_hashes = {file_hash(path) for path in test_paths}
+    overlap = train_hashes & test_hashes
+    if overlap:
+        raise ValueError(
+            f"Leakage: {len(overlap)} duplicate file(s) in train and test"
+        )

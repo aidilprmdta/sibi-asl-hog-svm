@@ -14,7 +14,11 @@ import cv2
 import numpy as np
 
 from sibi_hogsvm.config import Config
-from sibi_hogsvm.data.manifest import ManifestError, read_manifest
+from sibi_hogsvm.data.manifest import (
+    ManifestError,
+    manifest_fingerprint,
+    read_manifest,
+)
 from sibi_hogsvm.features import extract_hog
 from sibi_hogsvm.preprocess import to_gray_square
 
@@ -39,6 +43,7 @@ def main() -> int:
         "hog": cfg.hog.model_dump(),
     }, sort_keys=True)
     config_hash = hashlib.sha256(hog_payload.encode("utf-8")).hexdigest()[:12]
+    data_hash = manifest_fingerprint(rows)
     args.output.mkdir(parents=True, exist_ok=True)
 
     features = []
@@ -61,6 +66,7 @@ def main() -> int:
     (args.output / f"{stem}_config.json").write_text(
         json.dumps({
             "config_hash": config_hash,
+            "manifest_hash": data_hash,
             "rows": len(rows),
             "feature_shape": list(X.shape),
             "dtype": str(X.dtype),

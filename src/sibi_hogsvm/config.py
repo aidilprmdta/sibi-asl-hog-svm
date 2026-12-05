@@ -32,13 +32,21 @@ class SvmConfig(BaseModel):
 
 
 class SplitConfig(BaseModel):
-    test_size: float = 0.2
-    inner_cv_splits: int = 4
+    test_size: float = Field(default=0.2, gt=0.0, lt=1.0)
+    inner_cv_splits: int = Field(default=4, ge=2)
+
+
+class AugmentationConfig(BaseModel):
+    enabled: bool = False
+    copies: int = Field(default=1, ge=0)
+    max_rotation_deg: float = Field(default=8.0, ge=0.0)
+    max_translation_px: int = Field(default=3, ge=0)
+    horizontal_flip: bool = False
 
 
 class ServeConfig(BaseModel):
-    max_upload_mb: int = 5
-    default_top_k: int = 3
+    max_upload_mb: int = Field(default=5, gt=0)
+    default_top_k: int = Field(default=3, ge=1, le=5)
     model_id: str = "hogsvm-sibi-64-v1"
     trained_on: list[str] = ["sibi"]
 
@@ -54,6 +62,7 @@ class Config(BaseModel):
     hog: HogConfig = HogConfig()
     svm: SvmConfig = SvmConfig()
     split: SplitConfig = SplitConfig()
+    augmentation: AugmentationConfig = AugmentationConfig()
     serve: ServeConfig = ServeConfig()
 
     @classmethod

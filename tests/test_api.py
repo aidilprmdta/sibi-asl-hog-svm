@@ -13,11 +13,14 @@ CFG = Config()
 
 class StubPredictor:
     def predict_topk(self, img, cfg, top_k, crop):
+        labels = ["L", "Y", "G", "A", "B", "C"]
+        scores = [0.91, 0.05, 0.02, 0.01, 0.006, 0.004]
         return {
             "prediction": {"label": "L", "score": 0.91},
-            "top_k": [{"label": "L", "score": 0.91},
-                      {"label": "Y", "score": 0.05},
-                      {"label": "G", "score": 0.02}][:top_k],
+            "top_k": [
+                {"label": label, "score": score}
+                for label, score in zip(labels, scores)
+            ][:top_k],
             "hand_detected": None if crop == "none" else True,
             "inference_ms": 14.2,
         }
@@ -103,12 +106,33 @@ def test_predict_invalid_parameter_topk(client):
     assert r.json()["error"]["code"] == "INVALID_PARAMETER"
 
 
+def test_predict_invalid_parameter_topk_text(client):
+    r = client.post("/v1/predict",
+                    files={"file": ("x.png", _png_bytes(), "image/png")},
+                    data={"top_k": "abc"})
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "INVALID_PARAMETER"
+
+
 def test_predict_invalid_parameter_crop(client):
     r = client.post("/v1/predict",
                     files={"file": ("x.png", _png_bytes(), "image/png")},
                     data={"crop": "banana"})
     assert r.status_code == 400
     assert r.json()["error"]["code"] == "INVALID_PARAMETER"
+
+
+def test_predict_topk_five(client):
+    r = client.post("/v1/predict",
+                    files={"file": ("x.png", _png_bytes(), "image/png")},
+                    data={"top_k": "5"})
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["top_k"]) == 5
+    assert body["prediction"] == body["top_k"][0]
+    scores = [candidate["score"] for candidate in body["top_k"]]
+    assert scores == sorted(scores, reverse=True)
+    assert sum(scores) <= 1.0
 
 
 def test_predict_too_large(client):
@@ -133,3 +157,27 @@ def test_predict_invalid_image(client):
                     files={"file": ("x.png", bad, "image/png")})
     assert r.status_code == 400
     assert r.json()["error"]["code"] == "INVALID_IMAGE"
+
+
+def test_predict_not_loaded():
+    app = create_app(CFG, predictor=None)
+    with TestClient(app) as c:
+        r = c.post("/v1/predict",
+                   files={"file": ("x.png", _png_bytes(), "image/png")})
+        assert r.status_code == 503
+        assert r.json()["error"]["code"] == "MODEL_NOT_LOADED"
+
+
+def test_predict_internal_error_is_contract_safe():
+    class RaisingPredictor:
+        def predict_topk(self, img, cfg, top_k, crop):
+            raise RuntimeError("detail rahasia")
+
+    app = create_app(CFG, predictor=RaisingPredictor())
+    with TestClient(app, raise_server_exceptions=False) as c:
+        r = c.post("/v1/predict",
+                   files={"file": ("x.png", _png_bytes(), "image/png")})
+        assert r.status_code == 500
+        body = r.json()
+        assert body["error"]["code"] == "INTERNAL_ERROR"
+        assert "detail rahasia" not in r.text

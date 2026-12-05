@@ -2,9 +2,17 @@ import numpy as np
 import pytest
 import cv2
 
-from sibi_hogsvm.data.splits import check_leakage, loso_splits
+from sibi_hogsvm.data.splits import (
+    check_content_leakage,
+    check_leakage,
+    loso_splits,
+)
 from sibi_hogsvm.data.manifest import ManifestError, read_manifest
-from sibi_hogsvm.evaluate import classification_metrics
+from sibi_hogsvm.evaluate import (
+    classification_metrics,
+    similar_sign_mistakes,
+    topk_label_accuracy,
+)
 
 
 def test_loso_splits_disjoint_groups():
@@ -54,3 +62,29 @@ def test_manifest_rejects_invalid_label(tmp_path):
     )
     with pytest.raises(ManifestError, match="label tidak valid"):
         read_manifest(manifest)
+
+
+def test_check_content_leakage_rejects_duplicate(tmp_path):
+    train_image = tmp_path / "train.png"
+    test_image = tmp_path / "test.png"
+    cv2.imwrite(str(train_image), np.zeros((8, 8, 3), dtype=np.uint8))
+    test_image.write_bytes(train_image.read_bytes())
+    with pytest.raises(ValueError, match="duplicate file"):
+        check_content_leakage([train_image], [test_image])
+
+
+def test_label_metrics_accept_string_labels():
+    errors = similar_sign_mistakes(
+        np.asarray(["A", "B", "B"]),
+        np.asarray(["B", "B", "A"]),
+    )
+    assert errors == [{"true": "A", "predicted": "B", "count": 1,
+                       "percent": 50.0},
+                      {"true": "B", "predicted": "A", "count": 1,
+                       "percent": 50.0}]
+    assert topk_label_accuracy(
+        np.asarray([[0.7, 0.3], [0.1, 0.9]]),
+        np.asarray(["B", "A"]),
+        np.asarray(["A", "B"]),
+        k=1,
+    ) == 0.0

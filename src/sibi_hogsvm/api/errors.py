@@ -54,10 +54,20 @@ def register_error_handlers(app: FastAPI) -> None:
     async def _validation_handler(request: Request, exc: RequestValidationError):
         request_id = request.state.request_id if hasattr(
             request.state, "request_id") else ""
+        invalid_top_k = any(
+            error.get("loc", ())[-1:] == ("top_k",)
+            for error in exc.errors()
+        )
+        status_code = 400 if invalid_top_k else 422
+        code = "INVALID_PARAMETER" if invalid_top_k else "VALIDATION_ERROR"
+        message = (
+            "top_k harus berupa bilangan bulat antara 1 dan 5."
+            if invalid_top_k else DEFAULT_MESSAGES["VALIDATION_ERROR"]
+        )
         body = ErrorResponse(error=ErrorBody(
-            code="VALIDATION_ERROR", message=DEFAULT_MESSAGES["VALIDATION_ERROR"],
+            code=code, message=message,
             request_id=request_id))
-        return JSONResponse(status_code=422, content=body.model_dump())
+        return JSONResponse(status_code=status_code, content=body.model_dump())
 
     @app.exception_handler(Exception)
     async def _generic_handler(request: Request, exc: Exception):

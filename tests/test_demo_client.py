@@ -6,7 +6,14 @@ class StubResponse:
     status_code = 200
 
     def json(self):
-        return {"prediction": {"label": "A", "score": 0.8}}
+        return {
+            "request_id": "id",
+            "model_id": "hogsvm-sibi-64-v1",
+            "prediction": {"label": "A", "score": 0.8},
+            "top_k": [{"label": "A", "score": 0.8}],
+            "hand_detected": None,
+            "inference_ms": 1.0,
+        }
 
 
 def test_demo_predicts(monkeypatch):
@@ -50,3 +57,35 @@ def test_demo_api_error(monkeypatch):
     assert result is None
     assert error is not None
     assert error.code == "MODEL_NOT_FOUND"
+
+
+def test_demo_rejects_malformed_success_response(monkeypatch):
+    class MalformedResponse(StubResponse):
+        def json(self):
+            return {"prediction": {"label": "A", "score": 0.8}}
+
+    monkeypatch.setattr(
+        "sibi_hogsvm.demo.client.requests.post",
+        lambda *args, **kwargs: MalformedResponse(),
+    )
+    result, error = predict_image(
+        "http://localhost:8000", b"png", "hand.png"
+    )
+    assert result is None
+    assert error is not None
+    assert error.code == "INVALID_RESPONSE"
+
+
+def test_demo_network_error_is_user_facing(monkeypatch):
+    import requests
+
+    def timeout(*args, **kwargs):
+        raise requests.Timeout()
+
+    monkeypatch.setattr("sibi_hogsvm.demo.client.requests.post", timeout)
+    result, error = predict_image(
+        "http://localhost:8000", b"png", "hand.png"
+    )
+    assert result is None
+    assert error is not None
+    assert error.code == "REQUEST_TIMEOUT"
