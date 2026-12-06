@@ -458,7 +458,21 @@ def _command_api(args: argparse.Namespace) -> int:
 
     cfg = Config.from_yaml(args.config)
     model_path = Path(args.model)
-    predictor = Predictor(model_path, cfg.labels) if model_path.is_file() else None
+    predictor = None
+    if model_path.is_file():
+        try:
+            predictor = Predictor(model_path, cfg.labels)
+        except Exception as exc:
+            print(
+                f"PERINGATAN: model tidak dapat dimuat ({type(exc).__name__}); "
+                "API berjalan tanpa model.",
+                file=sys.stderr,
+            )
+    else:
+        print(
+            f"PERINGATAN: file model tidak ditemukan: {model_path}",
+            file=sys.stderr,
+        )
     uvicorn.run(create_app(cfg, predictor=predictor),
                 host=args.host, port=args.port, reload=args.reload)
     return 0

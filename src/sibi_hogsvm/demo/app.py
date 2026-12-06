@@ -19,7 +19,10 @@ except StreamlitSecretNotFoundError:
     CONFIDENCE_THRESHOLD = 0.6
 
 
-st.set_page_config(page_title="Pengenalan huruf isyarat")
+st.set_page_config(
+    page_title="Pengenalan huruf isyarat",
+    page_icon=":material/sign_language:",
+)
 st.title("Pengenalan Huruf Isyarat")
 st.caption("SIBI/ASL · HOG-SVM")
 st.info(
@@ -45,8 +48,6 @@ with col2:
                         else "Deteksi tangan otomatis")
 
 image_bytes = source.getvalue()
-st.button("Coba lagi")
-
 with st.spinner("Memprediksi..."):
     result, error = predict_image(
         API_BASE,
@@ -60,6 +61,13 @@ if error is not None:
     st.error(error.message)
     if error.code in {"CONNECTION_ERROR", "REQUEST_TIMEOUT", "MODEL_NOT_LOADED"}:
         st.caption("Periksa bahwa API sudah berjalan di alamat yang dikonfigurasi.")
+    if st.button(
+        "Coba lagi",
+        icon=":material/refresh:",
+        key="retry_prediction",
+        width="stretch",
+    ):
+        st.rerun()
     st.stop()
 
 top = result["top_k"]

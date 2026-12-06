@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 import requests
 
@@ -58,7 +59,7 @@ def predict_image(
             "INVALID_RESPONSE",
             "Layanan mengembalikan respons yang tidak dapat dibaca.",
         )
-    if not _is_prediction_response(result):
+    if not _is_prediction_response(result, top_k):
         return None, PredictionError(
             response.status_code,
             "INVALID_RESPONSE",
@@ -67,27 +68,46 @@ def predict_image(
     return result, None
 
 
-def _is_prediction_response(value: object) -> bool:
+def _is_prediction_response(value: object, top_k: int) -> bool:
     if not isinstance(value, dict):
         return False
     prediction = value.get("prediction")
     candidates = value.get("top_k")
     if not isinstance(prediction, dict) or not isinstance(candidates, list):
         return False
-    if not candidates or not isinstance(value.get("model_id"), str):
+    if (
+        not isinstance(value.get("request_id"), str)
+        or not isinstance(value.get("model_id"), str)
+    ):
         return False
     if not isinstance(prediction.get("label"), str):
         return False
-    if not isinstance(prediction.get("score"), (int, float)):
+    if not _valid_score(prediction.get("score")):
         return False
     if not all(
         isinstance(candidate, dict)
         and isinstance(candidate.get("label"), str)
-        and isinstance(candidate.get("score"), (int, float))
+        and _valid_score(candidate.get("score"))
         for candidate in candidates
     ):
+        return False
+    scores = [candidate["score"] for candidate in candidates]
+    if scores != sorted(scores, reverse=True):
+        return False
+    if prediction != candidates[0]:
+        return False
+    if sum(scores) > 1.0 + 1e-9:
         return False
     hand_detected = value.get("hand_detected")
     return (
         hand_detected is None or isinstance(hand_detected, bool)
     ) and isinstance(value.get("inference_ms"), (int, float))
+
+
+def _valid_score(value: object) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+        and 0.0 <= float(value) <= 1.0
+    )
