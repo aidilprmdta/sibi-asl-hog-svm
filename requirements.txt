@@ -1,5 +1,6 @@
 numpy
 pyyaml
+tqdm
 scikit-learn
 scikit-image
 opencv-python-headless

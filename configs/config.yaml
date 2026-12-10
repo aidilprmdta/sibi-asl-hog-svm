@@ -6,6 +6,7 @@ preprocessing:
   use_hsv_skin_seg: false
   hsv_lower: [0, 20, 70]
   hsv_upper: [20, 255, 255]
+  normalization: minmax
 
 hog:
   orientations: 9

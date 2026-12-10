@@ -28,7 +28,7 @@ def _normalize_label(name: str) -> str | None:
 
 
 def _detect_label(path: Path, root: Path) -> str | None:
-    """Deteksi label dari folder induk, lalu dari folder lain di jalur relatif."""
+    """Deteksi label dari folder induk, folder lain di jalur, lalu awalan nama file."""
     relative = path.relative_to(root)
     if len(relative.parts) >= 2:
         label = _normalize_label(relative.parts[-2])
@@ -38,7 +38,7 @@ def _detect_label(path: Path, root: Path) -> str | None:
         label = _normalize_label(part)
         if label:
             return label
-    return None
+    return _normalize_label(re.split(r"[^A-Za-z]", path.stem)[0])
 
 
 def _detect_signer(path: Path, root: Path) -> str:

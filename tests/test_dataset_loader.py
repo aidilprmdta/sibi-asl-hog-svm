@@ -52,6 +52,16 @@ def test_load_dataset_missing_root_raises(tmp_path):
         load_dataset(tmp_path / "tidak_ada", "sibi")
 
 
+def test_load_dataset_reads_label_from_filename_prefix(tmp_path):
+    (tmp_path / "signer_0").mkdir()
+    (tmp_path / "signer_0" / "Y_007.png").write_bytes(b"fake")
+    df = load_dataset(tmp_path, "surya")
+
+    assert df["label"].tolist() == ["Y"]
+    assert df["label_idx"].tolist() == [23]
+    assert df["signer_id"].tolist() == ["signer_0"]
+
+
 def test_load_datasets_combines_sources(tmp_path):
     for name in ("sibi", "asl"):
         (tmp_path / name / "A").mkdir(parents=True)
@@ -72,8 +82,9 @@ def test_validate_and_save_metadata(tmp_path, monkeypatch):
 
     assert summary["total"] == 5
     assert summary["per_class"]["A"] == 2
-    assert summary["per_class"]["J"] == 0
-    assert summary["per_signer"]["unknown"] == 4
+    assert "J" not in summary["per_class"]
+    assert sum(summary["per_class"].values()) == 5
+    assert summary["per_signer"]["unknown"] == 3
     assert summary["per_signer"]["signer_0"] == 1
     assert len(summary["corrupt_files"]) == 1
 
