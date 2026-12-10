@@ -47,7 +47,8 @@ def load_dataframe(args) -> pd.DataFrame:
             raise SystemExit(f"Manifest kurang kolom: {sorted(missing)}")
         base = Path(args.manifest).parent
         df["filepath"] = df["filepath"].map(
-            lambda p: p if Path(p).is_absolute() else str(base / p))
+            lambda p: p if Path(p).is_file() or Path(p).is_absolute()
+            else str(base / p))
         return df
     df = load_dataset(Path(args.dataset), Path(args.dataset).name)
     if df.empty:
