@@ -5,6 +5,7 @@ from pathlib import Path
 
 import joblib
 import numpy as np
+from sklearn.base import clone
 from sklearn.model_selection import GridSearchCV, GroupKFold, StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -16,13 +17,16 @@ N_SPLITS = 5
 
 
 def train_svm(X_train, y_train, config: dict, signer_ids=None,
-              model_dir: str | Path = DEFAULT_MODEL_DIR) -> dict:
+              model_dir: str | Path = DEFAULT_MODEL_DIR,
+              X_refit=None, y_refit=None) -> dict:
     """Latih pipeline StandardScaler + SVC RBF dengan GridSearchCV di data latih.
 
     Pemilihan C dan gamma hanya memakai X_train/y_train. Bila ``signer_id``
     tersedia dengan >=2 penutur unik, CV memakai GroupKFold per penutur agar
-    tidak ada kebocoran penutur; selain itu StratifiedKFold. File joblib
-    berisi dict: model, best_params, cv_score, cv_type, seed.
+    tidak ada kebocoran penutur; selain itu StratifiedKFold. ``X_refit`` /
+    ``y_refit`` opsional untuk refit akhir pada data latih ber-augmentasi tanpa
+    mengotori skor CV pemilihan parameter. File joblib berisi dict: model,
+    best_params, cv_score, cv_type, seed.
     """
     seed = int(config.get("seed", 42))
     svm_cfg = config["svm"]
@@ -59,18 +63,25 @@ def train_svm(X_train, y_train, config: dict, signer_ids=None,
     )
     grid.fit(np.asarray(X_train), np.asarray(y_train), **fit_kwargs)
 
+    estimator = grid.best_estimator_
+    if X_refit is not None:
+        # Refit pada data latih ber-augmentasi; skor CV tetap dari fitur asli.
+        estimator = clone(pipeline).set_params(**grid.best_params_)
+        estimator.fit(np.asarray(X_refit),
+                      np.asarray(y_refit if y_refit is not None else y_train))
+
     model_dir = Path(model_dir)
     model_dir.mkdir(parents=True, exist_ok=True)
     model_path = model_dir / DEFAULT_MODEL_NAME
     joblib.dump({
-        "model": grid.best_estimator_,
+        "model": estimator,
         "best_params": grid.best_params_,
         "cv_score": float(grid.best_score_),
         "cv_type": cv_type,
         "seed": seed,
     }, model_path)
     return {
-        "model": grid.best_estimator_,
+        "model": estimator,
         "best_params": grid.best_params_,
         "cv_score": float(grid.best_score_),
         "cv_type": cv_type,

@@ -19,3 +19,25 @@ svm:
   decision_function_shape: ovo
   C_grid: [0.1, 1, 10, 100]
   gamma_grid: [scale, auto, 0.001, 0.01]
+
+knn:
+  n_neighbors: [3, 5, 7]
+  metrics: [euclidean, manhattan]
+
+cnn:
+  architecture: mobilenetv2
+  image_size: 224
+  epochs: 20
+  batch_size: 32
+  learning_rate: 0.0001
+  patience: 3
+  pretrained: true
+
+augmentation:
+  enabled: true
+  copies: 2
+  max_rotation_deg: 10.0
+  max_translation_pct: 0.10
+  brightness_delta: 20
+  contrast_range: [0.9, 1.1]
+  horizontal_flip: false
