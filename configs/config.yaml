@@ -1,0 +1,20 @@
+seed: 42
+classes: [A, B, C, D, E, F, G, H, I, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y]
+
+preprocessing:
+  img_size: [128, 128]
+  use_hsv_skin_seg: false
+  hsv_lower: [0, 20, 70]
+  hsv_upper: [20, 255, 255]
+
+hog:
+  orientations: 9
+  pixels_per_cell: [8, 8]
+  cells_per_block: [2, 2]
+  block_norm: L2-Hys
+
+svm:
+  kernel: rbf
+  decision_function_shape: ovo
+  C_grid: [0.1, 1, 10, 100]
+  gamma_grid: [scale, auto, 0.001, 0.01]

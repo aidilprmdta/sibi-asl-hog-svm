@@ -1,0 +1,59 @@
+...F                                                                     [100%]
+================================== FAILURES ===================================
+_______________________ test_validate_and_save_metadata _______________________
+
+tmp_path = WindowsPath('C:/Users/ASUS/AppData/Local/Temp/pytest-of-ASUS/pytest-1/test_validate_and_save_metadat0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000250F3BF03E0>
+
+    def test_validate_and_save_metadata(tmp_path, monkeypatch):
+        _make_tree(tmp_path)
+        df = load_dataset(tmp_path, "sibi")
+        monkeypatch.setattr(loader, "_image_ok",
+                            lambda filepath: "img2" not in filepath)
+    
+        summary = validate_metadata(df, check_corrupt=True)
+    
+        assert summary["total"] == 5
+        assert summary["per_class"]["A"] == 2
+>       assert summary["per_class"]["J"] == 0
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'J'
+
+tests\test_dataset_loader.py:75: KeyError
+---------------------------- Captured stdout call -----------------------------
+Total sampel : 5
+Kelas terisi : 4/24; tanpa sampel: ['E', 'F', 'G', 'H', 'I', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y']
+Sampel per kelas:
+  A: 2
+  B: 1
+  C: 1
+  D: 1
+  E: 0
+  F: 0
+  G: 0
+  H: 0
+  I: 0
+  K: 0
+  L: 0
+  M: 0
+  N: 0
+  O: 0
+  P: 0
+  Q: 0
+  R: 0
+  S: 0
+  T: 0
+  U: 0
+  V: 0
+  W: 0
+  X: 0
+  Y: 0
+Sampel per penutur:
+  signer_0: 1
+  signer_1: 1
+  unknown: 3
+File rusak   : 1
+  C:\Users\ASUS\AppData\Local\Temp\pytest-of-ASUS\pytest-1\test_validate_and_save_metadat0\A\img2.png
+=========================== short test summary info ===========================
+FAILED tests/test_dataset_loader.py::test_validate_and_save_metadata - KeyErr...
+1 failed, 3 passed in 1.99s
