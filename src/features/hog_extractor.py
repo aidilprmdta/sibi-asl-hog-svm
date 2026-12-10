@@ -15,21 +15,28 @@ from preprocessing.image_processor import preprocess_image
 DEFAULT_CACHE_DIR = Path("data/processed")
 
 
-def extract_hog_features(preprocessed_img: np.ndarray, config: dict) -> np.ndarray:
+def extract_hog_features(preprocessed_img: np.ndarray, config: dict,
+                         visualize: bool = False):
     """Hitung vektor HOG 1D (float32) dari keluaran preprocess_image.
 
     Parameter dibaca dari ``config["hog"]``; default Dalal & Triggs:
-    9 bin 0-180 derajat, sel 8x8, blok 2x2, L2-Hys.
+    9 bin 0-180 derajat, sel 8x8, blok 2x2, L2-Hys. Bila ``visualize``,
+    kembalikan tuple (fitur, gambar_gradien) untuk keperluan visualisasi.
     """
     settings = config["hog"]
-    return hog(
+    result = hog(
         preprocessed_img,
         orientations=int(settings["orientations"]),
         pixels_per_cell=tuple(settings["pixels_per_cell"]),
         cells_per_block=tuple(settings["cells_per_block"]),
         block_norm=settings["block_norm"],
         feature_vector=True,
-    ).astype(np.float32)
+        visualize=visualize,
+    )
+    if visualize:
+        features, hog_image = result
+        return features.astype(np.float32), hog_image
+    return result.astype(np.float32)
 
 
 def extract_features_batch(image_paths, config: dict,

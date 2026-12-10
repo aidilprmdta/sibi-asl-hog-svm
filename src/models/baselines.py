@@ -73,6 +73,10 @@ def train_and_eval_knn(train_df, test_df, config: dict) -> dict:
     )
     return {
         "baseline": "hog_knn",
+        "model": model,
+        "y_true": [str(label) for label in y_test],
+        "y_pred": [str(label) for label in y_pred],
+        "y_proba": np.asarray(scores).tolist(),
         "best_params": grid.best_params_,
         "cv_score": float(grid.best_score_),
         "metrics": metrics,
@@ -225,6 +229,9 @@ def train_and_eval_cnn(train_df, test_df, config: dict) -> dict:
                                    device, image_size)
     return {
         "baseline": f"cnn_{architecture}",
+        "y_true": [str(label) for label in y_true],
+        "y_pred": [str(label) for label in y_pred],
+        "y_proba": probabilities.tolist(),
         "metrics": metrics,
         "inference": timing,
         "device": str(device),

@@ -23,7 +23,7 @@ def preprocess_image(image: np.ndarray, config: dict) -> np.ndarray:
     if img.ndim == 3 and img.shape[2] == 4:
         img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
     if settings.get("use_hsv_skin_seg", False) and img.ndim == 3:
-        img = _apply_skin_mask(img, settings)
+        img = apply_skin_mask(img, settings)
     if img.ndim == 3:
         img = (img[:, :, 0] if img.shape[2] == 1
                else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
@@ -32,7 +32,7 @@ def preprocess_image(image: np.ndarray, config: dict) -> np.ndarray:
     return _normalize(img, settings.get("normalization", "minmax"))
 
 
-def _apply_skin_mask(img: np.ndarray, settings: dict) -> np.ndarray:
+def apply_skin_mask(img: np.ndarray, settings: dict) -> np.ndarray:
     """Pertahankan piksel dalam rentang HSV kulit; fallback ke gambar asli."""
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     lower = np.asarray(settings["hsv_lower"], dtype=np.uint8)
