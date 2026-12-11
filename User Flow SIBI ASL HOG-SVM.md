@@ -1,87 +1,135 @@
-# User Flow: SIBI/ASL HOG-SVM
+# User Flow: SIBI/ASL HOG-SVM (v0.3)
 
-Dokumen ini menjelaskan alur tiga pengguna utama, layar demo, serta penanganan keadaan khusus. Diagram alur ada di bagian akhir. Rujukan: PRD (bagian 5 dan 13), API Contract, Scenario Fixtures (U-01 sampai U-05).
+Dokumen ini menjelaskan alur tiga pengguna utama, spesifikasi layar demo interaktif (teks & suara), penanganan keadaan khusus, serta diagram alur sistem. Rujukan: PRD v0.3 (bagian 5, 6, dan 10), API Contract, Scenario Fixtures (U-01 sampai U-07).
+
+---
 
 ## 1. Aktor dan Tujuan
 
 | Aktor | Tujuan | Antarmuka |
-| --- | --- | --- |
-| Peneliti/mahasiswa | Menjalankan eksperimen yang dapat direproduksi dan membandingkan skenario evaluasi | CLI dan notebook |
-| Pembelajar/guru | Mencoba isyarat huruf dengan webcam dan melihat prediksi | Demo web (Streamlit) |
-| Pengembang | Mengintegrasikan prediksi ke aplikasi lain | REST API |
+| :--- | :--- | :--- |
+| **Peneliti / Mahasiswa** | Menjalankan eksperimen reproduksibel (*Random*, *LOSO*, *Cross-Dataset*), melakukan ablasi parameter HOG, dan membandingkan model pembanding. | CLI (`Makefile` / Python scripts) dan Jupyter Notebook |
+| **Penyandang Tunawicara, Pembelajar, & Guru** | Melakukan isyarat huruf di depan webcam untuk mendapatkan umpan balik visual (teks/skor) dan audio (*Text-to-Speech*) per huruf maupun rangkai kata (*fingerspelling*). | Demo Web Interaktif (Streamlit) atau Desktop (OpenCV) |
+| **Pengembang Aksesibilitas** | Mengintegrasikan layanan prediksi huruf dan sintesis suara lokal ke aplikasi pihak ketiga dengan latensi rendah. | Local REST API (FastAPI) |
 
-## 2. Flow A: Peneliti (eksperimen end-to-end)
+---
 
-1. Menyiapkan lingkungan (`make setup`) dan menaruh dataset di `data/raw/`.
-2. Menyiapkan manifest dengan kolom `path,label,signer_id,dataset`.
-3. Menjalankan `ingest`. Sistem memvalidasi manifest. Jika ada label terlarang (J/Z), path ganda, atau file hilang, proses berhenti dengan pesan yang menunjuk barisnya, lalu peneliti memperbaiki manifest dan mengulang.
-4. Mengatur konfigurasi (`configs/default.yaml`): ukuran gambar, parameter HOG, grid SVM.
-5. Menjalankan `train`. Sistem melakukan grid search dengan CV berkelompok, melatih ulang model akhir, dan menyimpan model beserta metrik.
-6. Menjalankan `eval` untuk skenario `random`, `loso`, dan `cross`.
-7. Menjalankan `report`. Sistem menghasilkan tabel metrik dan confusion matrix.
-8. Menganalisis huruf yang sering tertukar; mengubah konfigurasi untuk ablasi dan kembali ke langkah 5 bila perlu.
-9. Menyimpan hasil akhir (`results.csv`) untuk laporan.
+## 2. Flow A: Peneliti (Eksperimen End-to-End)
 
-## 3. Flow B: Pembelajar (demo webcam)
+1. Menyiapkan lingkungan kerja (`make setup`) dan menempatkan dataset mentah di `data/raw/`.
+2. Menyiapkan berkas manifest (`metadata.csv`) dengan kolom wajib `path,label,signer_id,dataset`.
+3. Menjalankan `make ingest` (`dataset_loader.py`). Sistem memvalidasi manifest:
+   * Jika ditemukan label terlarang (`J` atau `Z`), *path* ganda, atau berkas citra rusak/hilang, proses berhenti dan menampilkan nomor baris bermasalah untuk diperbaiki peneliti.
+4. Mengatur parameter eksperimen pada `configs/config.yaml` (ukuran citra, opsi segmentasi HSV, parameter HOG, grid hyperparameter SVM, dan *random seed*).
+5. Menjalankan `make train` (`svm_trainer.py`). Sistem melakukan *Grid Search* berbasis *GroupKFold* (jika `signer_id` tersedia) atau *StratifiedKFold* tanpa menyentuh data uji, lalu menyimpan `StandardScaler` + model terbaik (`.joblib`).
+6. Menjalankan `make eval` (`evaluator.py`) untuk skenario `random`, `loso`, dan `cross` (*SIBI $\leftrightarrow$ ASL*), serta menjalankan model pembanding (`HOG+KNN` dan `VGG-16/AlexNet`) pada *split* yang sama.
+7. Menjalankan `make report` (`statistical_report.py` & `error_analysis.py`) untuk menghasilkan tabel metrik (`mean ± std`), uji signifikansi statistik, dan *confusion matrix*.
+8. Menganalisis pasangan huruf mirip (`A/E/M/N/S/T`, `R/U`); memperbarui `config.yaml` untuk studi ablasi HOG dan mengulang dari **langkah 5** bila diperlukan.
+9. Menyimpan hasil akhir eksperimen ke `outputs/reports/results.csv` untuk naskah skripsi/publikasi.
 
-1. Membuka demo. Layar menampilkan petunjuk singkat: posisikan tangan menghadap kamera, tangan besar dan jelas di tengah bingkai, latar polos bila bisa.
-2. Sistem meminta izin kamera.
-   - **Izin diberikan:** pratinjau kamera tampil.
-   - **Izin ditolak:** tampil pesan penjelasan dan pilihan **Unggah gambar** sebagai alternatif.
-3. Pengguna membentuk isyarat huruf dan menekan **Ambil gambar** (atau memilih berkas).
-4. Sistem mengirim gambar ke API.
-5. Hasil tampil: huruf prediksi besar, top-3 dengan skor, dan peringatan bila skor tertinggi di bawah ambang ("Tidak yakin, coba posisi tangan lebih dekat dan latar lebih polos").
-6. Pengguna dapat memilih **Coba lagi**, atau (untuk mode belajar) memilih huruf target dan melihat apakah prediksi cocok.
-7. Bila API tidak tersedia: tampil pesan "Layanan tidak tersedia" dengan tombol **Coba lagi**; layar tidak kosong.
+---
 
-## 4. Flow C: Pengembang (integrasi API)
+## 3. Flow B: Penyandang Tunawicara / Pembelajar (Demo Interaktif Teks & Suara)
 
-1. Menjalankan layanan (`make serve`) dan membuka dokumentasi OpenAPI di `/docs`.
-2. Memanggil `GET /health` untuk memastikan model termuat.
-3. Memanggil `GET /v1/labels` dan `GET /v1/models` untuk mengetahui label dan model yang tersedia.
-4. Memanggil `POST /v1/predict` dengan gambar.
-5. Menangani respons: sukses memakai `prediction` dan `top_k`; error dipetakan lewat `error.code` (lihat API Contract).
+1. **Membuka Aplikasi Demo:** Layar menampilkan petunjuk ringkas (posisikan satu tangan di dalam kotak ROI, jarak cukup dekat, pencahayaan merata, latar polos bila memungkinkan, serta catatan bahwa huruf dinamis `J` dan `Z` belum didukung).
+2. **Inisialisasi Kamera & Audio:** Sistem memeriksa ketersediaan modul TTS lokal (`pyttsx3`) dan meminta izin akses webcam:
+   * **Izin kamera diberikan:** Pratinjau video *real-time* tampil dengan kotak pandu *Region of Interest* (ROI).
+   * **Izin kamera ditolak / tidak tersedia:** Tampil pesan penjelasan ramah dan tombol **Unggah Gambar** sebagai mode cadangan (*fallback* klasifikasi statis).
+3. **Pemilihan Mode Interaksi:** Pengguna memilih salah satu dari dua mode operasi:
+   * **Mode 1 — Huruf Langsung (*Instant Letter-to-Speech*):** Setiap huruf yang stabil langsung ditampilkan besar dan dilafalkan suaranya.
+   * **Mode 2 — Rangkai Kata (*Fingerspelling-to-Speech*):** Huruf-huruf yang stabil dirangkai menjadi kata/kalimat di kotak teks sebelum dibacakan utuh.
+4. **Deteksi *Real-Time* & *Dwell Time*:**
+   * Pengguna membentuk gestur huruf di dalam kotak ROI.
+   * Setiap *frame* diproses secara lokal atau dikirim ke API (`POST /v1/predict`), lalu distabilkan melalui *ring-buffer* mayoritas.
+   * Jika huruf yang sama bertahan stabil dengan skor keyakinan $\ge 70\%$ selama durasi tunggu (*dwell time* $\approx 1,2$ detik), *progress bar* di tepi ROI terisi penuh dan huruf terkunci.
+   * Jika skor di bawah ambang atau tangan bergerak (*noise*), *timer* otomatis ter-reset dan tampil indikator lembut (*"Tahan posisi tangan lebih stabil"*).
+5. **Keluaran Teks & Suara:**
+   * **Pada Mode 1:** Huruf terpilih tampil besar beserta daftar *Top-3* kandidat, dan sistem memicu suara huruf tersebut secara asinkron (misal: *"A"*).
+   * **Pada Mode 2:** Huruf ditambahkan ke *buffer* teks (`current_word`). Pengguna dapat menekan `SPACE` (menambah spasi sekaligus melafalkan kata terakhir), `BACKSPACE` (menghapus 1 huruf terakhir), `C` (menghapus seluruh kalimat), atau `ENTER` (membacakan seluruh kalimat lewat TTS).
+6. **Penanganan Gangguan Layanan:** Jika layanan prediksi terputus atau modul suara gagal dimuat, layar tetap menampilkan status peringatan jelas beserta tombol **Coba Lagi** tanpa membuat antarmuka *freeze* atau kosong.
+
+---
+
+## 4. Flow C: Pengembang (Integrasi REST API)
+
+1. Menjalankan layanan API lokal (`make serve`) dan membuka dokumentasi interaktif OpenAPI di `/docs`.
+2. Memanggil `GET /v1/health` untuk memverifikasi status model (`ready`), ketersediaan modul TTS, dan waktu muat.
+3. Memanggil `GET /v1/labels` dan `GET /v1/models` untuk mengambil daftar 24 kelas valid (`A–I, K–Y`) serta parameter HOG aktif.
+4. Memanggil `POST /v1/predict` dengan mengirimkan potongan gambar ROI tangan (dan parameter opsional `speak=true` bila ingin server lokal langsung menyuarakan hasil).
+5. Memanggil `POST /v1/tts/speak` apabila aplikasi klien ingin melafalkan rangkaian kata/kalimat hasil *fingerspelling* kapan saja.
+6. Menangani respons secara terstruktur: membaca `prediction.label`, `prediction.confidence`, dan `prediction.top_k` saat sukses; memetakan kegagalan berdasarkan `error.code` (lihat API Contract).
+
+---
 
 ## 5. Spesifikasi Layar Demo
 
-| Layar | Elemen | Perilaku |
-| --- | --- | --- |
-| L1 Kamera | Petunjuk 3 baris, pratinjau kamera, tombol Ambil gambar, tautan Unggah gambar | Tombol nonaktif sampai kamera siap |
-| L2 Hasil | Gambar yang dikirim, huruf prediksi besar, daftar top-3 dengan batang skor, tombol Coba lagi | Skor ditampilkan sebagai estimasi, bukan kepastian |
-| L3 Error | Pesan ringkas dalam bahasa sederhana, tombol Coba lagi | Tidak menampilkan jejak teknis |
+| Layar / Panel | Elemen Antarmuka | Perilaku Sistem |
+| :--- | :--- | :--- |
+| **L1 — Layar Utama (Live Webcam)** | Petunjuk 3 baris, pemilihan Mode (*Per Huruf* / *Rangkai Kata*), pratinjau kamera dengan kotak ROI + *progress bar dwell time*, tombol *Mute/Unmute Audio*, serta tautan *Unggah Gambar*. | Tombol kontrol aktif begitu kamera siap; *progress bar* mengisi secara *real-time* saat gestur stabil. |
+| **L2 — Panel Hasil & Rangkai Teks** | Kartu huruf prediksi berukuran besar, daftar *Top-3* kandidat dengan batang persentase skor, kotak teks kalimat (*Fingerspelling Buffer*), tombol aksi (`Spasi & Ucapkan`, `Hapus Huruf`, `Bersihkan`, `Baca Kalimat`). | Skor ditampilkan sebagai tingkat keyakinan (*estimasi*); pelafalan audio berjalan di *thread* latar belakang agar video tidak patah-patah. |
+| **L3 — Layar Cadangan (*Fallback Upload*)** | Area unggah berkas gambar (`.jpg`/`.png`), pratinjau citra, hasil prediksi *Top-3*, tombol *Ucapkan Huruf*, dan tombol *Kembali ke Kamera*. | Muncul otomatis jika izin kamera ditolak atau perangkat tidak memiliki webcam. |
+| **L4 — Status / Error** | Pesan ringkas dalam bahasa non-teknis dengan kontras tinggi dan tombol **Coba Lagi**. | Tidak pernah menampilkan *stack trace* atau pesan error teknis mentah ke pengguna akhir. |
 
-Pedoman tampilan: kontras tinggi, teks besar, tidak bergantung pada suara; semua informasi penting tersedia sebagai teks.
+*Pedoman Aksesibilitas (Tunarungu & Lawan Bicara):* Menggunakan kontras warna tinggi, ukuran huruf hasil prediksi yang besar dan mudah dibaca dari jarak $\ge 1$ meter, serta menyajikan seluruh status sistem secara **ganda (visual teks/ikon + audio TTS)** sehingga ramah baik bagi penyandang tunawicara maupun lawan bicara dengar.
+
+---
 
 ## 6. Keadaan Khusus dan Penanganan
 
-| Keadaan | Pemicu | Perilaku sistem |
-| --- | --- | --- |
-| Izin kamera ditolak | Pengguna menolak | Pesan penjelasan dan opsi unggah gambar |
-| Gambar bukan gambar / rusak | Unggahan salah | Pesan sederhana (dari `INVALID_IMAGE` atau `UNSUPPORTED_MEDIA_TYPE`) |
-| Gambar terlalu besar | > 5 MB | Pesan batas ukuran (dari `IMAGE_TOO_LARGE`) |
-| Skor rendah | Skor tertinggi di bawah ambang | Tandai "tidak yakin", tampilkan kandidat |
-| Tangan kecil di bingkai | Tangan hanya sebagian kecil gambar | Saran dekatkan tangan (HOG bekerja baik bila tangan dominan di gambar) |
-| API mati | Gagal terhubung | Pesan "Layanan tidak tersedia" dan Coba lagi |
-| Model belum termuat | `MODEL_NOT_LOADED` | Pesan layanan sedang disiapkan |
-| Huruf J atau Z | Pengguna mencoba isyarat bergerak | Catatan di petunjuk: huruf J dan Z belum didukung |
+| Keadaan | Pemicu | Perilaku Sistem & Pesan Pengguna |
+| :--- | :--- | :--- |
+| **Izin kamera ditolak / webcam sibuk** | Pengguna menolak izin browser atau kamera dipakai aplikasi lain. | Menampilkan pesan *"Kamera tidak dapat diakses"* dan langsung mengarahkan ke mode **Unggah Gambar**. |
+| **Berkas bukan gambar / rusak** | Pengguna mengunggah format tidak didukung (`INVALID_IMAGE` / `UNSUPPORTED_MEDIA_TYPE`). | Menampilkan pesan *"Format berkas tidak didukung. Gunakan gambar JPG atau PNG."* |
+| **Ukuran gambar terlalu besar** | Unggahan melebihi batas 5 MB (`IMAGE_TOO_LARGE`). | Menampilkan pesan *"Ukuran gambar maksimal 5 MB."* |
+| **Skor keyakinan rendah** | Skor tertinggi $< 70\%$ (`LOW_CONFIDENCE`). | *Dwell timer* ditahan; muncul label lembut *"Belum yakin — dekatkan tangan ke kotak & gunakan latar polos"* beserta 3 kandidat teratas. |
+| **Tangan terlalu kecil di ROI** | Kontur/gradien tangan hanya mengisi sebagian kecil kotak ROI. | Menampilkan saran visual *"Posisikan tangan memenuhi kotak pandu"* (HOG optimal bila objek tangan dominan). |
+| **Modul suara (TTS) gagal / muted** | Perangkat tidak memiliki *audio output* atau pengguna menekan *Mute*. | Mode visual teks tetap berjalan normal; tampil ikon status *"Audio nonaktif — hasil tetap tampil sebagai teks"*. |
+| **Layanan API mati** | Koneksi ke FastAPI gagal (*Connection Refused*). | Menampilkan banner *"Layanan prediksi tidak terhubung"* dengan tombol **Coba Lagi** tanpa menghapus teks yang sudah dirangkai. |
+| **Model belum termuat** | Server masih melakukan inisialisasi (`MODEL_NOT_LOADED`). | Menampilkan status *"Sistem sedang menyiapkan model, mohon tunggu sebentar..."* |
+| **Huruf dinamis J atau Z** | Pengguna mencoba menggerakkan jari membentuk J atau Z. | Petunjuk tetap di layar menginformasikan: *"Saat ini mendukung 24 huruf statis (huruf bergerak J dan Z belum tersedia)."* |
+
+---
 
 ## 7. Kriteria Alur Berhasil
 
-- Pembelajar dapat mencapai hasil prediksi dalam ≤ 3 langkah dari membuka demo.
-- Peneliti dapat mengulang seluruh eksperimen dari nol hanya dengan perintah di README.
-- Pengembang dapat memanggil prediksi pertama dalam < 10 menit memakai contoh curl di API Contract.
-- Setiap keadaan di bagian 6 punya pesan yang dapat dipahami non-teknis.
+* **Pembelajar / Penyandang Tunawicara:** Dapat melihat prediksi huruf dan mendengar keluaran suaranya dalam $\le 3$ langkah sejak membuka demo (Buka demo $\rightarrow$ Izinkan kamera $\rightarrow$ Tahan isyarat tangan 1,2 detik).
+* **Mode Rangkai Kata:** Dapat mengeja kata 4 huruf dan membacakannya lewat TTS dalam waktu $< 10$ detik tanpa *lag* video ($\ge 20$ FPS).
+* **Peneliti:** Dapat mereproduksi seluruh eksperimen dari nol hingga menghasilkan `results.csv` hanya dengan urutan perintah `make` di `README.md`.
+* **Pengembang:** Dapat menguji endpoint `/v1/predict` dan `/v1/tts/speak` dalam $< 10$ menit menggunakan contoh `curl` di API Contract.
+
+---
 
 ## 8. Diagram Alur
 
-### Flow B: Pembelajar (demo webcam)
+### 8.1 Flow B: Pembelajar & Pengguna Tunawicara (Demo Webcam Teks & Suara)
 
-&#91;embedded content: Flow B pembelajar · 4 keputusan, jalur cadangan tiap kegagalan\]
-
-Setiap kegagalan (izin kamera, API, skor rendah) punya jalur lanjutan, sehingga pembelajar tidak berakhir di layar kosong.
-
-### Flow A: Peneliti (eksperimen end-to-end)
-
-&#91;embedded content: Flow A peneliti · 2 keputusan, 1 loop ablasi\]
-
-Peneliti memperbaiki manifest sampai valid, lalu mengulang pelatihan lewat ablasi sampai hasil akhir disimpan di `results.csv`. Flow C (Pengembang) berupa urutan linear dan sudah lengkap pada bagian 4.
+```mermaid
+flowchart TD
+    Start([Buka Aplikasi Demo]) --> CheckCam{Izin & Akses<br/>Kamera Tersedia?}
+    
+    CheckCam -- Tidak --> Fallback[Layar L3: Mode Unggah Gambar]
+    Fallback --> UploadImg[Pilih Berkas Gambar] --> CallAPI
+    
+    CheckCam -- Ya --> LiveCam[Layar L1: Pratinjau Webcam + Kotak ROI]
+    LiveCam --> SelectMode[Pilih Mode: 1. Huruf Langsung / 2. Rangkai Kata]
+    SelectMode --> CaptureROI[Potong Frame ROI Real-Time]
+    CaptureROI --> CallAPI{Kirim ke Engine /<br/>POST /v1/predict}
+    
+    CallAPI -- Gagal / Timeout --> ErrScreen[Layar L4: Pesan Layanan Tidak Tersedia + Coba Lagi]
+    ErrScreen --> LiveCam
+    
+    CallAPI -- Sukses --> CheckConf{Skor Tertinggi<br/>>= 70%?}
+    CheckConf -- Tidak --> LowConf[Reset Dwell Timer & Tampilkan Top-3 + Saran Posisi]
+    LowConf --> CaptureROI
+    
+    CheckConf -- Ya --> DwellCheck{Stabil Selama<br/>Dwell Time 1.2s?}
+    DwellCheck -- Belum --> UpdateBar[Isi Progress Bar ROI] --> CaptureROI
+    
+    DwellCheck -- Tercapai --> ModeBranch{Cek Mode Aktif}
+    ModeBranch -- Mode 1: Huruf --> ShowLetter[Tampilkan Huruf Besar + Ucapkan Huruf via TTS]
+    ShowLetter --> CaptureROI
+    
+    ModeBranch -- Mode 2: Rangkai Kata --> AppendWord[Tambahkan Huruf ke Buffer Kata]
+    AppendWord --> KeyAction{Aksi Pengguna?}
+    KeyAction -- Lanjut Eja --> CaptureROI
+    KeyAction -- SPACE / ENTER --> SpeakWord[Ucapkan Kata / Kalimat via TTS Async] --> CaptureROI

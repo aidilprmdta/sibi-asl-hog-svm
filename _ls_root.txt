@@ -1,0 +1,64 @@
+.agents
+.git
+.gitignore
+.pytest_cache
+.streamlit
+.venv
+.venv-1
+API Contract SIBI ASL HOG-SVM Service.md
+artifacts
+Coding Instructions dan Tech Stack SIBI ASL HOG-SVM.md
+configs
+data
+DATASETS.md
+LICENSE
+manifests
+outputs
+pl_err.txt
+pl_out.txt
+PRD Klasifikasi Alfabet SIBI ASL dengan HOG-SVM.md
+pyproject.toml
+README.md
+requirements.txt
+Scenario Fixtures SIBI ASL HOG-SVM.md
+scripts
+src
+tes.md
+tests
+User Flow SIBI ASL HOG-SVM.md
+_ls_root.txt
+fixtures
+test_analyze_script.py
+test_api.py
+test_augmentation.py
+test_augmentor.py
+test_baselines.py
+test_collect_dataset.py
+test_config.py
+test_dataset_loader.py
+test_demo_app.py
+test_demo_client.py
+test_hog_extractor.py
+test_image_processor.py
+test_pipeline_integrity.py
+test_preprocess_hog.py
+test_splits.py
+test_statistical_report.py
+test_svm_trainer.py
+test_synthetic_fixture.py
+test_utils.py
+test_visualize_pipeline.py
+test_webcam_demo.py
+__pycache__
+.gitkeep
+analyze_errors_and_ablation.py
+cache_hog_features.py
+collect_dataset.py
+download_kaggle_dataset.py
+prepare_sibi_dataset.py
+visualize_pipeline.py
+webcam_demo.py
+__pycache__
+config.yaml
+default.yaml
+File Not Found
