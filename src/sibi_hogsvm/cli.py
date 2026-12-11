@@ -5,17 +5,12 @@ import argparse
 import hashlib
 import json
 import sys
-import platform
 import time
-import sklearn
-import skimage
 from pathlib import Path
 
 import cv2
-import joblib
 import numpy as np
-from sklearn.model_selection import train_test_split
-from sklearn.model_selection import LeaveOneGroupOut
+from sklearn.model_selection import LeaveOneGroupOut, train_test_split
 
 from .config import Config
 from .data import validate
@@ -35,7 +30,7 @@ from .experiments import append_results_row, cross_dataset_metrics
 from .augmentation import augment_image
 from .features import extract_hog
 from .preprocess import preprocess_image
-from .train import fit_with_grid, make_knn_pipeline
+from .train import fit_with_grid, make_knn_pipeline, save_artifacts
 
 
 def _load_features(rows: list[dict[str, str]], cfg: Config):
@@ -256,18 +251,9 @@ def _command_train(args: argparse.Namespace) -> int:
             })
 
     output = Path(args.output)
-    output.mkdir(parents=True, exist_ok=True)
-    joblib.dump(model, output / "model.joblib")
     config_payload = {
         "model_id": cfg.serve.model_id,
         "seed": cfg.seed,
-        "versions": {
-            "python": platform.python_version(),
-            "numpy": np.__version__,
-            "opencv": cv2.__version__,
-            "scikit_image": skimage.__version__,
-            "scikit_learn": sklearn.__version__,
-        },
         "labels": cfg.labels,
         "preprocess": cfg.preprocess.model_dump(),
         "hog": cfg.hog.model_dump(),
@@ -277,45 +263,40 @@ def _command_train(args: argparse.Namespace) -> int:
             "class_weight": cfg.svm.class_weight,
         },
     }
-    (output / "config.json").write_text(
-        json.dumps(config_payload, indent=2), encoding="utf-8"
-    )
-    (output / "metrics.json").write_text(
-        json.dumps({
-            "random_split": metrics,
-            "leave_one_signer_out_accuracy": (
-                float(np.mean([fold["accuracy"] for fold in loso_scores]))
-                if loso_scores else None
-            ),
-            "leave_one_signer_out_top3_accuracy": (
-                float(np.mean([fold["top3_accuracy"] for fold in loso_scores]))
-                if loso_scores else None
-            ),
-            "leave_one_signer_out_accuracy_std": (
-                float(np.std([fold["accuracy"] for fold in loso_scores]))
-                if loso_scores else None
-            ),
-            "leave_one_signer_out_macro_f1_std": (
-                float(np.std([fold["macro_f1"] for fold in loso_scores]))
-                if loso_scores else None
-            ),
-            "leave_one_signer_out_top3_accuracy_std": (
-                float(np.std([
-                    fold["top3_accuracy"] for fold in loso_scores
-                ]))
-                if loso_scores else None
-            ),
-            "benchmark": benchmark,
-            "loso_available": bool(loso_scores),
-            "loso_unavailable_reason": (
-                None if loso_scores else
-                "Tidak ada setidaknya dua signer_id berbeda."
-            ),
-            "leave_one_signer_out": loso_scores,
-            "trained_samples": len(train_idx),
-            "test_samples": len(test_idx),
-        }, indent=2), encoding="utf-8"
-    )
+    output = save_artifacts(output, model, cfg, best_params, {
+        "random_split": metrics,
+        "leave_one_signer_out_accuracy": (
+            float(np.mean([fold["accuracy"] for fold in loso_scores]))
+            if loso_scores else None
+        ),
+        "leave_one_signer_out_top3_accuracy": (
+            float(np.mean([fold["top3_accuracy"] for fold in loso_scores]))
+            if loso_scores else None
+        ),
+        "leave_one_signer_out_accuracy_std": (
+            float(np.std([fold["accuracy"] for fold in loso_scores]))
+            if loso_scores else None
+        ),
+        "leave_one_signer_out_macro_f1_std": (
+            float(np.std([fold["macro_f1"] for fold in loso_scores]))
+            if loso_scores else None
+        ),
+        "leave_one_signer_out_top3_accuracy_std": (
+            float(np.std([
+                fold["top3_accuracy"] for fold in loso_scores
+            ]))
+            if loso_scores else None
+        ),
+        "benchmark": benchmark,
+        "loso_available": bool(loso_scores),
+        "loso_unavailable_reason": (
+            None if loso_scores else
+            "Tidak ada setidaknya dua signer_id berbeda."
+        ),
+        "leave_one_signer_out": loso_scores,
+        "trained_samples": len(train_idx),
+        "test_samples": len(test_idx),
+    })
     append_results_row(
         "artifacts/reports/results.csv",
         dataset=",".join(sorted(set(str(row["dataset"]) for row in rows))),
