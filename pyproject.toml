@@ -46,3 +46,5 @@ testpaths = ["tests"]
 [tool.ruff.lint.per-file-ignores]
 "src/sibi_hogsvm/cli.py" = ["B008"]  # opsi Typer memang default argumen
 "src/sibi_hogsvm/inference/tts_engine.py" = ["BLE001"]  # pyttsx3 melempar error COM generik
+# FastAPI: File/Form di default argumen; TTS/model load sengaja try-except lebar.
+"src/sibi_hogsvm/api/main.py" = ["B008", "BLE001", "S110"]

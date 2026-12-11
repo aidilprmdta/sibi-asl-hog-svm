@@ -92,12 +92,25 @@ def synthetic_model(synthetic_dataset, config) -> SVC:
     ).fit(features, labels)
 
 
+class _NullTts:
+    """Stub TTS untuk tes tanpa perangkat audio."""
+
+    available = False
+
+    def speak(self, *args, **kwargs) -> bool:
+        return False
+
+    def close(self) -> None:
+        pass
+
+
 @pytest.fixture
 def client(synthetic_model, config, tmp_path):
     model_path = tmp_path / "model.joblib"
     joblib.dump(synthetic_model, model_path)
     predictor = Predictor(model_path, config.labels)
-    with TestClient(create_app(config, predictor=predictor)) as test_client:
+    app = create_app(config, predictor=predictor, tts=_NullTts())
+    with TestClient(app) as test_client:
         yield test_client
 
 

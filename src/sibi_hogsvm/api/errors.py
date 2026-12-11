@@ -26,6 +26,7 @@ DEFAULT_MESSAGES = {
     "UNSUPPORTED_MEDIA_TYPE": "Format gambar tidak didukung.",
     "VALIDATION_ERROR": "Permintaan tidak valid.",
     "MODEL_NOT_LOADED": "Model belum dimuat.",
+    "TTS_UNAVAILABLE": "Mesin TTS tidak tersedia.",
     "INTERNAL_ERROR": "Terjadi kesalahan internal.",
 }
 
