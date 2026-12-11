@@ -10,7 +10,7 @@ Python 3.11+ disarankan.
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-python -m pip install -e ".[test]"
+python -m pip install -e ".[dev]"
 pytest -q
 ```
 

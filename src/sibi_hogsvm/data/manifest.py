@@ -59,6 +59,8 @@ def read_manifest(path: str | Path) -> list[dict[str, str]]:
 
             if not raw_path:
                 raise ManifestError(f"Baris {line_number}: path kosong")
+            if not label:
+                raise ManifestError(f"Baris {line_number}: label kosong")
             if raw_path in seen_paths:
                 raise ManifestError(
                     f"Baris {line_number}: path duplikat: {raw_path}"

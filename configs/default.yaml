@@ -4,6 +4,7 @@ preprocess:
   size: 64
   grayscale: true
   pad_to_square: true
+  use_hsv_skin: false
 hog:
   orientations: 9
   pixels_per_cell: [8, 8]
@@ -28,3 +29,7 @@ augmentation:
 serve:
   max_upload_mb: 5
   default_top_k: 3
+  confidence_threshold: 0.70
+  dwell_time_sec: 1.2
+  buffer_size: 15
+  tts_rate: 150

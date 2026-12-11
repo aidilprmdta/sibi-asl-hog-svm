@@ -1,8 +1,8 @@
 """Inference predictor (top-k, timing)."""
 from __future__ import annotations
 
-import time
 import json
+import time
 from pathlib import Path
 
 import joblib
@@ -10,7 +10,7 @@ import numpy as np
 
 from .config import Config
 from .features import extract_hog
-from .preprocess import auto_crop_hand, to_gray_square
+from .preprocess import auto_crop_hand, preprocess_image
 
 # shortcut: joblib load is deferred; sklearn is imported lazily to keep this
 # module importable even where sklearn/scipy are blocked.
@@ -44,7 +44,7 @@ class Predictor:
         work_image = image
         if crop == "auto":
             work_image, hand_detected = auto_crop_hand(image)
-        gray = to_gray_square(work_image, cfg.preprocess.size)
+        gray = preprocess_image(work_image, cfg.preprocess)
         vec = extract_hog(gray, cfg.hog)
         if self._prob is not None:
             scores = self._prob(vec.reshape(1, -1))[0]

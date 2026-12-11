@@ -20,7 +20,7 @@ from sibi_hogsvm.data.manifest import (
     read_manifest,
 )
 from sibi_hogsvm.features import extract_hog
-from sibi_hogsvm.preprocess import to_gray_square
+from sibi_hogsvm.preprocess import preprocess_image
 
 
 def main() -> int:
@@ -51,7 +51,7 @@ def main() -> int:
     signers = []
     for row in rows:
         image = cv2.imread(row["path"], cv2.IMREAD_UNCHANGED)
-        gray = to_gray_square(image, cfg.preprocess.size)
+        gray = preprocess_image(image, cfg.preprocess)
         features.append(extract_hog(gray, cfg.hog))
         labels.append(row["label"])
         signers.append(row["signer_id"])

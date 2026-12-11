@@ -6,7 +6,9 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
-from .preprocess import to_gray_square
+
+from .config import PreprocessConfig
+from .preprocess import preprocess_image
 
 
 @dataclass
@@ -60,7 +62,7 @@ def train_cnn_baseline(
             image = cv2.imread(path, cv2.IMREAD_UNCHANGED)
             if image is None:
                 raise ValueError(f"Gambar tidak dapat dibaca: {path}")
-            image = to_gray_square(image, image_size)
+            image = preprocess_image(image, PreprocessConfig(size=image_size))
             arrays.append(image.astype(np.float32) / 255.0)
         return np.asarray(arrays)[:, None, :, :]
 
@@ -171,7 +173,7 @@ def train_cnn_baseline(
             image = cv2.imread(path, cv2.IMREAD_UNCHANGED)
             if image is None:
                 raise ValueError(f"Gambar tidak dapat dibaca: {path}")
-            gray = to_gray_square(image, image_size)
+            gray = preprocess_image(image, PreprocessConfig(size=image_size))
             sample = torch.from_numpy(
                 (gray.astype(np.float32) / 255.0)[None, None, :, :]
             ).to(device)

@@ -9,7 +9,6 @@ import platform
 import time
 import sklearn
 import skimage
-from collections import Counter
 from pathlib import Path
 
 import cv2
@@ -19,6 +18,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.model_selection import LeaveOneGroupOut
 
 from .config import Config
+from .data import validate
 from .data.manifest import (
     ManifestError,
     manifest_fingerprint,
@@ -34,7 +34,7 @@ from .evaluate import (
 from .experiments import append_results_row, cross_dataset_metrics
 from .augmentation import augment_image
 from .features import extract_hog
-from .preprocess import to_gray_square
+from .preprocess import preprocess_image
 from .train import fit_with_grid, make_knn_pipeline
 
 
@@ -44,7 +44,7 @@ def _load_features(rows: list[dict[str, str]], cfg: Config):
     groups = []
     for row in rows:
         image = cv2.imread(row["path"], cv2.IMREAD_UNCHANGED)
-        gray = to_gray_square(image, cfg.preprocess.size)
+        gray = preprocess_image(image, cfg.preprocess)
         X_rows.append(extract_hog(gray, cfg.hog))
         y_rows.append(row["label"])
         groups.append(row["signer_id"])
@@ -78,7 +78,7 @@ def _training_data(rows, cfg, X, y, groups, indices):
                 cfg.augmentation.max_translation_px,
                 cfg.augmentation.horizontal_flip,
             )
-            gray = to_gray_square(augmented, cfg.preprocess.size)
+            gray = preprocess_image(augmented, cfg.preprocess)
             augmented_X.append(extract_hog(gray, cfg.hog))
             augmented_y.append(y[int(index)])
             augmented_groups.append(groups[int(index)])
@@ -117,7 +117,7 @@ def _benchmark_rows(model, rows, cfg):
         image = cv2.imread(row["path"], cv2.IMREAD_UNCHANGED)
         if image is None:
             raise ValueError(f"Gambar tidak dapat dibaca: {row['path']}")
-        gray = to_gray_square(image, cfg.preprocess.size)
+        gray = preprocess_image(image, cfg.preprocess)
         feature = extract_hog(gray, cfg.hog).reshape(1, -1)
         model.predict(feature)
         durations.append((time.perf_counter() - start) * 1000.0)
@@ -130,17 +130,7 @@ def _benchmark_rows(model, rows, cfg):
 
 
 def _command_ingest(args: argparse.Namespace) -> int:
-    try:
-        rows = read_manifest(args.manifest)
-    except ManifestError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-    counts = Counter(row["label"] for row in rows)
-    signers = Counter(row["signer_id"] for row in rows)
-    print(f"Valid: {len(rows)} gambar")
-    print(f"Kelas: {len(counts)}")
-    print(f"Penutur: {len(signers)}")
-    return 0
+    return validate.main([args.manifest])
 
 
 def _command_train(args: argparse.Namespace) -> int:
