@@ -10,8 +10,10 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import typer
 from sklearn.model_selection import LeaveOneGroupOut, train_test_split
 
+from .augmentation import augment_image
 from .config import Config
 from .data import validate
 from .data.manifest import (
@@ -23,11 +25,9 @@ from .data.splits import check_content_leakage, check_leakage
 from .evaluate import (
     classification_metrics,
     similar_sign_mistakes,
-    topk_accuracy,
     topk_label_accuracy,
 )
 from .experiments import append_results_row, cross_dataset_metrics
-from .augmentation import augment_image
 from .features import extract_hog
 from .preprocess import preprocess_image
 from .train import fit_with_grid, make_knn_pipeline, save_artifacts
@@ -335,95 +335,225 @@ def _command_train(args: argparse.Namespace) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="sibi-hogsvm")
-    sub = parser.add_subparsers(dest="command", required=True)
+def _run(handler, **kwargs) -> None:
+    raise typer.Exit(handler(argparse.Namespace(**kwargs)))
 
-    ingest = sub.add_parser("ingest", help="Validasi manifest dataset")
-    ingest.add_argument("manifest")
-    ingest.set_defaults(func=_command_ingest)
 
-    train = sub.add_parser("train", help="Latih model HOG-SVM")
-    train.add_argument("--manifest", required=True)
-    train.add_argument("--config", default="configs/default.yaml")
-    train.add_argument("--output", default="artifacts/models/hogsvm-sibi-64-v1")
-    train.add_argument("--cache", default=None,
-                       help="Folder cache HOG (.npy)")
-    train.set_defaults(func=_command_train)
+app = typer.Typer(add_completion=False, help="SIBI/ASL HOG-SVM CLI")
 
-    api = sub.add_parser("api", help="Jalankan API FastAPI")
-    api.add_argument("--host", default="127.0.0.1")
-    api.add_argument("--port", type=int, default=8000)
-    api.add_argument("--reload", action="store_true")
-    api.add_argument("--model", default="artifacts/models/hogsvm-sibi-64-v1/model.joblib")
-    api.add_argument("--config", default="configs/default.yaml")
-    api.set_defaults(func=_command_api)
 
-    baseline = sub.add_parser(
-        "baseline-knn", help="Evaluasi baseline HOG+KNN lintas dataset"
+@app.command()
+def ingest(manifest: Path) -> None:
+    """Validasi manifest dataset."""
+    raise typer.Exit(validate.main([str(manifest)]))
+
+
+@app.command()
+def train(
+    manifest: Path = typer.Option(..., "--manifest"),
+    config: Path = typer.Option(Path("configs/default.yaml"), "--config"),
+    output: Path = typer.Option(
+        Path("artifacts/models/hogsvm-sibi-64-v1"), "--output"
+    ),
+    cache: str = typer.Option(None, "--cache", help="Folder cache HOG (.npy)"),
+) -> None:
+    """Latih model HOG-SVM."""
+    _run(
+        _command_train,
+        manifest=str(manifest),
+        config=str(config),
+        output=str(output),
+        cache=cache,
     )
-    baseline.add_argument("--train-manifest", required=True)
-    baseline.add_argument("--test-manifest", required=True)
-    baseline.add_argument("--config", default="configs/default.yaml")
-    baseline.add_argument("--dataset", default="cross")
-    baseline.add_argument("--neighbors", type=int, default=5)
-    baseline.add_argument("--results",
-                          default="artifacts/reports/results.csv")
-    baseline.set_defaults(func=_command_baseline)
 
-    cross = sub.add_parser(
-        "cross", help="Evaluasi transfer HOG-SVM antar dataset"
-    )
-    cross.add_argument("--train-manifest", required=True)
-    cross.add_argument("--test-manifest", required=True)
-    cross.add_argument("--train-dataset", default="train")
-    cross.add_argument("--test-dataset", default="test")
-    cross.add_argument("--config", default="configs/default.yaml")
-    cross.add_argument("--results",
-                       default="artifacts/reports/results.csv")
-    cross.set_defaults(func=_command_cross)
 
-    ablate = sub.add_parser(
-        "ablate", help="Jalankan ablasi parameter HOG"
+def _evaluate(manifest: Path, config: Path, dataset: str, seeds: str,
+              results: Path) -> None:
+    _run(
+        _command_evaluate,
+        manifest=str(manifest),
+        config=str(config),
+        dataset=dataset,
+        seeds=[int(value) for value in seeds.replace(",", " ").split()],
+        results=str(results),
     )
-    ablate.add_argument("--manifest", required=True)
-    ablate.add_argument("--config", default="configs/default.yaml")
-    ablate.add_argument("--dataset", default="synthetic")
-    ablate.add_argument("--results",
-                        default="artifacts/reports/results.csv")
-    ablate.set_defaults(func=_command_ablate)
 
-    cnn = sub.add_parser(
-        "baseline-cnn", help="Jalankan pembanding CNN kecil (opsional)"
-    )
-    cnn.add_argument("--train-manifest", required=True)
-    cnn.add_argument("--test-manifest", required=True)
-    cnn.add_argument("--train-dataset", default="train")
-    cnn.add_argument("--test-dataset", default="test")
-    cnn.add_argument("--config", default="configs/default.yaml")
-    cnn.add_argument(
-        "--architecture", choices=["alexnet", "vgg16"], default="alexnet"
-    )
-    cnn.add_argument("--epochs", type=int, default=10)
-    cnn.add_argument("--results",
-                     default="artifacts/reports/results.csv")
-    cnn.set_defaults(func=_command_baseline_cnn)
 
-    evaluate = sub.add_parser(
-        "evaluate", help="Evaluasi random/LOSO berulang dengan beberapa seed"
+@app.command("eval")
+def eval_command(
+    manifest: Path = typer.Option(..., "--manifest"),
+    config: Path = typer.Option(Path("configs/default.yaml"), "--config"),
+    dataset: str = typer.Option("dataset", "--dataset"),
+    seeds: str = typer.Option("42 43 44", "--seeds"),
+    results: Path = typer.Option(
+        Path("artifacts/reports/results.csv"), "--results"
+    ),
+) -> None:
+    """Evaluasi random/LOSO berulang dengan beberapa seed."""
+    _evaluate(manifest, config, dataset, seeds, results)
+
+
+@app.command("evaluate")
+def evaluate_command(
+    manifest: Path = typer.Option(..., "--manifest"),
+    config: Path = typer.Option(Path("configs/default.yaml"), "--config"),
+    dataset: str = typer.Option("dataset", "--dataset"),
+    seeds: str = typer.Option("42 43 44", "--seeds"),
+    results: Path = typer.Option(
+        Path("artifacts/reports/results.csv"), "--results"
+    ),
+) -> None:
+    """Alias `eval` (kompatibel dengan Makefile/README)."""
+    _evaluate(manifest, config, dataset, seeds, results)
+
+
+@app.command()
+def report(
+    results: Path = typer.Option(
+        Path("artifacts/reports/results.csv"), "--results"
+    ),
+    model_dir: Path = typer.Option(
+        Path("artifacts/models/hogsvm-sibi-64-v1"), "--model-dir"
+    ),
+    config: Path = typer.Option(Path("configs/default.yaml"), "--config"),
+    output: Path = typer.Option(
+        Path("artifacts/reports/confusion_matrix.png"), "--output"
+    ),
+) -> None:
+    """Tulis ringkasan mean ± std dan heatmap confusion matrix."""
+    from . import report as report_module
+
+    cfg = Config.from_yaml(config)
+    written = []
+    if (model_dir / "metrics.json").is_file():
+        written.append(
+            report_module.render_model_confusion(model_dir, cfg.labels, output)
+        )
+    if results.is_file():
+        written.append(report_module.write_summary(results))
+    if not written:
+        typer.echo("Tidak ada artefak untuk dilaporkan.", err=True)
+        raise typer.Exit(2)
+    for path in written:
+        typer.echo(f"Ditulis: {path}")
+
+
+@app.command()
+def api(
+    host: str = typer.Option("127.0.0.1", "--host"),
+    port: int = typer.Option(8000, "--port"),
+    reload: bool = typer.Option(False, "--reload"),
+    model: Path = typer.Option(
+        Path("artifacts/models/hogsvm-sibi-64-v1/model.joblib"), "--model"
+    ),
+    config: Path = typer.Option(Path("configs/default.yaml"), "--config"),
+) -> None:
+    """Jalankan API FastAPI."""
+    _run(
+        _command_api,
+        host=host,
+        port=port,
+        reload=reload,
+        model=str(model),
+        config=str(config),
     )
-    evaluate.add_argument("--manifest", required=True)
-    evaluate.add_argument("--config", default="configs/default.yaml")
-    evaluate.add_argument("--dataset", default="dataset")
-    evaluate.add_argument("--seeds", nargs="+", type=int, default=[42, 43, 44])
-    evaluate.add_argument("--results",
-                          default="artifacts/reports/results.csv")
-    evaluate.set_defaults(func=_command_evaluate)
-    return parser
+
+
+@app.command()
+def baseline_knn(
+    train_manifest: Path = typer.Option(..., "--train-manifest"),
+    test_manifest: Path = typer.Option(..., "--test-manifest"),
+    config: Path = typer.Option(Path("configs/default.yaml"), "--config"),
+    dataset: str = typer.Option("cross", "--dataset"),
+    neighbors: int = typer.Option(5, "--neighbors"),
+    results: Path = typer.Option(
+        Path("artifacts/reports/results.csv"), "--results"
+    ),
+) -> None:
+    """Evaluasi baseline HOG+KNN lintas dataset."""
+    _run(
+        _command_baseline,
+        train_manifest=str(train_manifest),
+        test_manifest=str(test_manifest),
+        config=str(config),
+        dataset=dataset,
+        neighbors=neighbors,
+        results=str(results),
+    )
+
+
+@app.command()
+def cross(
+    train_manifest: Path = typer.Option(..., "--train-manifest"),
+    test_manifest: Path = typer.Option(..., "--test-manifest"),
+    train_dataset: str = typer.Option("train", "--train-dataset"),
+    test_dataset: str = typer.Option("test", "--test-dataset"),
+    config: Path = typer.Option(Path("configs/default.yaml"), "--config"),
+    results: Path = typer.Option(
+        Path("artifacts/reports/results.csv"), "--results"
+    ),
+) -> None:
+    """Evaluasi transfer HOG-SVM antar dataset."""
+    _run(
+        _command_cross,
+        train_manifest=str(train_manifest),
+        test_manifest=str(test_manifest),
+        train_dataset=train_dataset,
+        test_dataset=test_dataset,
+        config=str(config),
+        results=str(results),
+    )
+
+
+@app.command()
+def ablate(
+    manifest: Path = typer.Option(..., "--manifest"),
+    config: Path = typer.Option(Path("configs/default.yaml"), "--config"),
+    dataset: str = typer.Option("synthetic", "--dataset"),
+    results: Path = typer.Option(
+        Path("artifacts/reports/results.csv"), "--results"
+    ),
+) -> None:
+    """Jalankan ablasi parameter HOG."""
+    _run(
+        _command_ablate,
+        manifest=str(manifest),
+        config=str(config),
+        dataset=dataset,
+        results=str(results),
+    )
+
+
+@app.command()
+def baseline_cnn(
+    train_manifest: Path = typer.Option(..., "--train-manifest"),
+    test_manifest: Path = typer.Option(..., "--test-manifest"),
+    train_dataset: str = typer.Option("train", "--train-dataset"),
+    test_dataset: str = typer.Option("test", "--test-dataset"),
+    config: Path = typer.Option(Path("configs/default.yaml"), "--config"),
+    architecture: str = typer.Option("alexnet", "--architecture"),
+    epochs: int = typer.Option(10, "--epochs"),
+    results: Path = typer.Option(
+        Path("artifacts/reports/results.csv"), "--results"
+    ),
+) -> None:
+    """Fine-tuning VGG-16/AlexNet sebagai pembanding (opsional)."""
+    _run(
+        _command_baseline_cnn,
+        train_manifest=str(train_manifest),
+        test_manifest=str(test_manifest),
+        train_dataset=train_dataset,
+        test_dataset=test_dataset,
+        config=str(config),
+        architecture=architecture,
+        epochs=epochs,
+        results=str(results),
+    )
 
 
 def _command_api(args: argparse.Namespace) -> int:
     import uvicorn
+
     from .api.main import create_app
     from .inference import Predictor
 
@@ -871,10 +1001,9 @@ def _command_evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    return args.func(args)
+def main() -> None:
+    app()
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

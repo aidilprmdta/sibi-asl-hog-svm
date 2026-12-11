@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from sibi_hogsvm.config import Config
 from sibi_hogsvm.data.manifest import ManifestError, read_manifest
 from sibi_hogsvm.data.splits import (
     assert_no_leakage,
@@ -13,6 +14,17 @@ from sibi_hogsvm.data.splits import (
 )
 from sibi_hogsvm.data.validate import main as validate_main
 from sibi_hogsvm.data.validate import validate_manifest
+from sibi_hogsvm.evaluate import (
+    benchmark_predict,
+    evaluate_predictions,
+    similar_pair_report,
+)
+from sibi_hogsvm.experiments import (
+    ablation_variants,
+    run_ablation,
+    run_knn_baseline,
+)
+from sibi_hogsvm.report import confusion_heatmap, summarize_results, write_summary
 
 HEADER = "path,label,signer_id,dataset\n"
 
@@ -207,3 +219,114 @@ def test_s08_assert_no_leakage_detects_path_and_signer_overlap():
     with pytest.raises(ValueError, match="signer"):
         assert_no_leakage(train, same_signer)
     assert_no_leakage(train, same_signer, strict_signer=False)
+
+
+# S-09: metrik lengkap (Top-3, confusion matrix) dan benchmark inferensi.
+def test_s09_metrics_and_inference_benchmark():
+    y_true = np.array(["A", "A", "B", "B", "C", "C"])
+    y_pred = np.array(["A", "B", "B", "B", "C", "A"])
+    scores = np.array([
+        [0.8, 0.1, 0.1],
+        [0.2, 0.7, 0.1],
+        [0.1, 0.8, 0.1],
+        [0.1, 0.6, 0.3],
+        [0.2, 0.1, 0.7],
+        [0.4, 0.3, 0.3],
+    ])
+    metrics = evaluate_predictions(
+        y_true, y_pred, scores, np.array(["A", "B", "C"])
+    )
+    assert metrics["accuracy"] == pytest.approx(4 / 6)
+    assert metrics["macro_precision"] == pytest.approx(0.7222, abs=1e-4)
+    assert metrics["macro_recall"] == pytest.approx(0.6667, abs=1e-4)
+    assert metrics["macro_f1"] == pytest.approx(0.6556, abs=1e-4)
+    assert metrics["top3_accuracy"] == pytest.approx(1.0)
+    assert metrics["confusion_matrix"] == [[1, 1, 0], [0, 2, 0], [1, 0, 1]]
+
+    sample = np.zeros((4, 3), dtype=np.float32)
+    benchmark = benchmark_predict(
+        lambda row: float(row.sum()), sample, repeats=2
+    )
+    assert benchmark["mean_ms"] >= 0.0
+    assert benchmark["p95_ms"] >= benchmark["mean_ms"]
+
+
+# S-10: baseline KNN, ablasi HOG, ringkasan mean ± std, heatmap PNG.
+def test_s10_baselines_ablation_summary_and_heatmap(tmp_path):
+    cfg = Config()
+    cfg.svm.grid = {"C": [1.0], "gamma": [0.01]}
+    df = _frame(signers=("signer_0", "signer_1"))
+
+    def loader(frame, variant_cfg):
+        rng = np.random.default_rng(variant_cfg.hog.orientations)
+        features = rng.normal(size=(len(frame), 4)).astype(np.float32)
+        return (
+            features,
+            frame["label"].to_numpy(),
+            frame["signer_id"].to_numpy(),
+        )
+
+    train_df, test_df = random_stratified_split(df, 0.25, 42)
+    knn = run_knn_baseline(
+        train_df, test_df, cfg, loader=loader, neighbors=(3, 5)
+    )
+    assert knn["best_neighbors"] in {3, 5}
+    assert 0.0 <= knn["accuracy"] <= 1.0
+    assert knn["top3_accuracy"] is not None
+    assert knn["p95_ms"] >= knn["mean_ms"] >= 0.0
+
+    variants = ablation_variants(cfg)
+    names = {name for name, _ in variants}
+    assert {
+        "pixels_per_cell_4",
+        "pixels_per_cell_16",
+        "orientations_12",
+        "block_norm_l1",
+        "ablation_hog",
+    } <= names
+    ablation_hog = dict(variants)["ablation_hog"]
+    assert ablation_hog.hog.orientations == 6
+    assert dict(variants)["pixels_per_cell_16"].hog.pixels_per_cell == [16, 16]
+
+    results_path = tmp_path / "results.csv"
+    outcomes = run_ablation(
+        df, cfg, variants=variants[:2], loader=loader,
+        results_path=results_path,
+    )
+    assert [row["variant"] for row in outcomes] == [
+        "pixels_per_cell_4", "pixels_per_cell_16",
+    ]
+    assert results_path.is_file()
+
+    summary = summarize_results(results_path)
+    assert len(summary) == 2
+    assert "±" in summary.iloc[0]["accuracy"]
+    write_summary(results_path)
+    write_summary(results_path)
+    written = pd.read_csv(results_path)
+    summary_rows = written[written["run_id"] == "summary"]
+    assert len(summary_rows) == 2
+    assert "±" in summary_rows.iloc[0]["macro_f1"]
+
+    heatmap = confusion_heatmap(
+        [[2, 1, 0], [0, 3, 0], [1, 0, 2]],
+        ["A", "B", "C"],
+        tmp_path / "confusion.png",
+    )
+    assert heatmap.is_file()
+    assert heatmap.stat().st_size > 1000
+
+
+# S-11: analisis pasangan huruf mirip terbatas pada daftar konfigurasi.
+def test_s11_similar_pair_report_limits_to_configured_pairs():
+    y_true = np.array(["A", "M", "S", "R", "K"])
+    y_pred = np.array(["E", "N", "S", "U", "Y"])
+    report = similar_pair_report(y_true, y_pred)
+    counts = {(row["true"], row["predicted"]): row["count"] for row in report}
+    assert len(report) == 12
+    assert counts[("A", "E")] == 1
+    assert counts[("M", "N")] == 1
+    assert counts[("R", "U")] == 1
+    assert counts[("S", "T")] == 0
+    assert sum(counts.values()) == 3
+    assert all(0.0 <= row["percent"] <= 100.0 for row in report)

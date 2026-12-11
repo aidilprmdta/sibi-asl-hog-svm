@@ -1,16 +1,26 @@
 """Core classification metrics and experiment reporting."""
 from __future__ import annotations
 
+import time
 from collections import Counter
 
 import numpy as np
-import time
 from sklearn.metrics import (
     accuracy_score,
     confusion_matrix,
     f1_score,
     precision_score,
     recall_score,
+)
+
+# Pasangan huruf SIBI/ASL yang sering tertukar (PRD R11).
+SIMILAR_LETTER_PAIRS = (
+    ("A", "E"),
+    ("E", "M"),
+    ("M", "N"),
+    ("N", "S"),
+    ("S", "T"),
+    ("R", "U"),
 )
 
 
@@ -95,4 +105,50 @@ def similar_sign_mistakes(
         {"true": true, "predicted": pred, "count": count,
          "percent": round(count / total * 100, 2) if total else 0.0}
         for (true, pred), count in pairs.most_common()
+    ]
+
+
+def evaluate_predictions(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    scores: np.ndarray | None = None,
+    classes: np.ndarray | None = None,
+    k: int = 3,
+    labels: list[str] | None = None,
+) -> dict:
+    """Metrik lengkap; Top-k dihitung bila skor probabilitas tersedia."""
+    metrics = classification_metrics(y_true, y_pred, labels=labels)
+    metrics["top3_accuracy"] = (
+        topk_label_accuracy(scores, y_true, classes, k=k)
+        if scores is not None and classes is not None else None
+    )
+    return metrics
+
+
+def similar_pair_report(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    pairs: tuple[tuple[str, str], ...] = SIMILAR_LETTER_PAIRS,
+) -> list[dict]:
+    """Jumlah kesalahan pada pasangan huruf mirip, dua arah."""
+    def _label(value):
+        return value.item() if hasattr(value, "item") else value
+
+    mistakes = Counter(
+        (_label(true), _label(pred))
+        for true, pred in zip(y_true, y_pred)
+        if true != pred
+    )
+    total = sum(mistakes.values())
+    return [
+        {
+            "true": true,
+            "predicted": predicted,
+            "count": mistakes.get((true, predicted), 0),
+            "percent": round(
+                mistakes.get((true, predicted), 0) / total * 100, 2
+            ) if total else 0.0,
+        }
+        for first, second in pairs
+        for true, predicted in ((first, second), (second, first))
     ]

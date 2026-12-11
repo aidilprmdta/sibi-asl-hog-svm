@@ -24,6 +24,20 @@ class CnnResult:
     device: str
 
 
+def train_cnn_baseline_df(
+    train_df, test_df, labels: list[str], **kwargs,
+) -> CnnResult:
+    """Fine-tuning VGG-16/AlexNet dari DataFrame split (kolom path,label)."""
+    return train_cnn_baseline(
+        train_df["path"].astype(str).tolist(),
+        train_df["label"].tolist(),
+        test_df["path"].astype(str).tolist(),
+        test_df["label"].tolist(),
+        labels,
+        **kwargs,
+    )
+
+
 def train_cnn_baseline(
     train_paths: list[str],
     train_labels: list[str],

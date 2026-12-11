@@ -23,8 +23,7 @@ eval:
 	$(PY) -m sibi_hogsvm.cli evaluate --manifest $(MANIFEST) --config $(CONFIG) --results $(RESULTS)
 
 report:
-	mkdir -p artifacts/reports
-	$(PY) -m sibi_hogsvm.cli evaluate --manifest $(MANIFEST) --config $(CONFIG) --results $(RESULTS) > artifacts/reports/evaluate.json
+	$(PY) -m sibi_hogsvm.cli report --results $(RESULTS) --config $(CONFIG)
 
 serve:
 	$(PY) -m sibi_hogsvm.cli api --host $(HOST) --port $(PORT) --model $(MODEL)/model.joblib --config $(CONFIG)

@@ -42,3 +42,6 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/sibi_hogsvm/cli.py" = ["B008"]  # opsi Typer memang default argumen

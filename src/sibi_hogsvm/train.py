@@ -37,6 +37,31 @@ def make_knn_pipeline(n_neighbors: int = 5) -> Pipeline:
     ])
 
 
+def tune_knn(X: np.ndarray, y: np.ndarray, neighbors=(3, 5, 7),
+             n_splits: int = 4, random_state: int = 42):
+    """Grid search n_neighbors pada pipeline KNN (data latih saja)."""
+    min_class_count = int(np.min(np.unique(y, return_counts=True)[1]))
+    effective_splits = min(n_splits, min_class_count)
+    if effective_splits < 2:
+        raise ValueError(
+            "Setiap kelas memerlukan minimal dua sampel untuk validasi silang."
+        )
+    search = GridSearchCV(
+        make_knn_pipeline(),
+        {"knn__n_neighbors": list(neighbors)},
+        cv=StratifiedKFold(n_splits=effective_splits, shuffle=True,
+                           random_state=random_state),
+        scoring="f1_macro",
+        n_jobs=-1,
+    )
+    search.fit(X, y)
+    return (
+        search.best_estimator_,
+        int(search.best_params_["knn__n_neighbors"]),
+        float(search.best_score_),
+    )
+
+
 def fit_with_grid(X: np.ndarray, y: np.ndarray, groups: np.ndarray | None,
                   grid: dict, n_splits: int, random_state: int = 42,
                   class_weight=None, kernel: str = "rbf"):
