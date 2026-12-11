@@ -101,6 +101,7 @@ python tests\fixtures\generate_synthetic.py --out data\synthetic --seed 42
 ```powershell
 sibi-hogsvm api --host 127.0.0.1 --port 8000
 streamlit run src\sibi_hogsvm\demo\app.py
+python scripts\webcam_tts_demo.py        # demo desktop OpenCV + TTS
 ```
 
 Kontrak endpoint tersedia di `API Contract SIBI ASL HOG-SVM Service.md`.
