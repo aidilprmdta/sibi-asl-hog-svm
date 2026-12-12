@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import time
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -14,6 +15,9 @@ from sibi_hogsvm.config import Config
 from sibi_hogsvm.inference import (
     AsyncTTSEngine,
     FingerspellingBuffer,
+    LiveSignPipeline,
+    MediaPipeHandDetector,
+    SignLanguagePredictor,
     TemporalStabilizer,
 )
 
@@ -22,20 +26,34 @@ try:  # streamlit run menjalankan berkas sebagai skrip, bukan paket
 except ImportError:  # pragma: no cover - jalur `streamlit run`
     from sibi_hogsvm.demo.client import PredictionError, predict_image
 
+try:  # dependensi opsional demo live
+    from streamlit_webrtc import VideoProcessorBase, webrtc_streamer
+except ImportError:  # pragma: no cover - butuh wheel av/aiortc
+    VideoProcessorBase = None
+    webrtc_streamer = None
+
 CFG = Config()
 THRESHOLD = CFG.serve.confidence_threshold
 MODE_LETTER = "Huruf Langsung"
 MODE_WORD = "Rangkai Kata"
+LIVE_INSTALL_HINT = 'python -m pip install -e ".[live]"'
+MODEL_MISSING_MESSAGE = (
+    "Model belum tersedia di `artifacts/models/`. Jalankan `make train` "
+    "lebih dulu, lalu mulai ulang demo."
+)
 FRIENDLY_ERRORS = {
     "CONNECTION_ERROR": "Layanan prediksi tidak terhubung",
     "REQUEST_TIMEOUT": "Layanan prediksi tidak merespons. Coba lagi.",
     "REQUEST_ERROR": "Permintaan ke layanan gagal. Coba lagi.",
-    "MODEL_NOT_LOADED": "Sistem sedang menyiapkan model, mohon tunggu sebentar...",
+    "MODEL_NOT_LOADED": (
+        "Model belum dimuat. Jalankan `make train`, lalu `make serve`."
+    ),
     "IMAGE_TOO_LARGE": "Ukuran gambar maksimal 5 MB.",
     "UNSUPPORTED_MEDIA_TYPE":
         "Format berkas tidak didukung. Gunakan gambar JPG atau PNG.",
     "INVALID_IMAGE": "Format berkas tidak didukung. Gunakan gambar JPG atau PNG.",
 }
+
 LOW_CONFIDENCE_HINT = (
     "Belum yakin — dekatkan tangan ke kotak & gunakan latar polos"
 )
@@ -134,6 +152,90 @@ def _api_base() -> str:
         return "http://localhost:8000"
 
 
+def _local_model_path() -> Path | None:
+    """Model default API, atau .joblib terbaru di artifacts/models."""
+    direct = Path("artifacts/models") / CFG.serve.model_id / "model.joblib"
+    if direct.is_file():
+        return direct
+    candidates = sorted(
+        Path("artifacts/models").glob("*/model.joblib"),
+        key=lambda item: item.stat().st_mtime,
+        reverse=True,
+    )
+    return candidates[0] if candidates else None
+
+
+def _local_predictor():
+    """Muat model lokal sekali per sesi; None bila belum dilatih."""
+    if "live_predictor" not in st.session_state:
+        path = _local_model_path()
+        try:
+            st.session_state["live_predictor"] = (
+                SignLanguagePredictor(path) if path else None
+            )
+        except Exception:
+            st.session_state["live_predictor"] = None
+    return st.session_state["live_predictor"]
+
+
+def _annotate_live(frame: np.ndarray, state: dict, text: str) -> np.ndarray:
+    """Kotak tangan dinamis + label/confidence, atau status menunggu."""
+    box = state.get("box")
+    top = state.get("top") or []
+    if box is not None:
+        x1, y1, x2, y2 = box
+        cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
+        if top:
+            cv2.putText(frame, f"{top[0][0]} {top[0][1] * 100:.0f}%",
+                        (x1, max(24, y1 - 10)), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.7, (0, 255, 0), 2, cv2.LINE_AA)
+        progress = float(state["status"]["progress"])
+        width = int((x2 - x1) * progress)
+        cv2.rectangle(frame, (x1, y2 - 8), (x1 + width, y2), (0, 255, 0), -1)
+    else:
+        cv2.putText(frame, state.get("message", "Menunggu tangan..."),
+                    (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255),
+                    2, cv2.LINE_AA)
+    cv2.putText(frame, f"Kata: {text}", (10, frame.shape[0] - 14),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2,
+                cv2.LINE_AA)
+    return frame
+
+
+def _make_processor(predictor, tts, mode: str, muted: bool):
+    """Factory VideoProcessorBase: frame WebRTC -> pipeline -> frame beranotasi."""
+    import av
+
+    class _LiveProcessor(VideoProcessorBase):
+        def __init__(self) -> None:
+            self.pipeline = LiveSignPipeline(
+                predictor, MediaPipeHandDetector(), CFG, tts=tts,
+                mode=mode, muted=muted,
+            )
+
+        def recv(self, frame):
+            image = frame.to_ndarray(format="bgr24")
+            state = self.pipeline.process(image)
+            _annotate_live(image, state, self.pipeline.buffer.text())
+            return av.VideoFrame.from_ndarray(image, format="bgr24")
+
+    return _LiveProcessor()
+
+
+def _run_live(predictor, tts, mode: str, muted: bool) -> None:
+    """Streaming kamera browser; huruf terkunci otomatis + TTS."""
+    webrtc_streamer(
+        key=f"live-{mode}-{muted}",
+        video_processor_factory=lambda: _make_processor(
+            predictor, tts, mode, muted
+        ),
+        media_stream_constraints={"video": True, "audio": False},
+        async_processing=True,
+    )
+    st.caption("Tahan gestur ±1.2 detik; huruf otomatis masuk teks dan "
+               "diucapkan.")
+
+
 def _state(key: str, factory):
     if key not in st.session_state:
         st.session_state[key] = factory()
@@ -214,9 +316,10 @@ def main() -> None:
     st.title("Pengenalan Huruf Isyarat")
     st.caption("SIBI/ASL · HOG-SVM")
     st.info(
-        "Posisikan satu tangan di dalam kotak ROI, jarak cukup dekat, "
-        "pencahayaan merata, dan latar polos bila memungkinkan. Huruf "
-        "**J** dan **Z** belum didukung (isyarat bergerak)."
+        "Posisikan tangan di depan kamera; kotak pengenalan mengikuti tangan "
+        "secara otomatis. Jarak cukup dekat, pencahayaan merata, dan latar "
+        "polos bila memungkinkan. Huruf **J** dan **Z** belum didukung "
+        "(isyarat bergerak)."
     )
 
     mode = st.radio("Mode interaksi", [MODE_LETTER, MODE_WORD],
@@ -227,14 +330,25 @@ def main() -> None:
         st.caption("Audio nonaktif — hasil tetap tampil sebagai teks.")
 
     camera_disabled = os.environ.get("SIBI_DEMO_DISABLE_CAMERA") == "1"
-    camera = None
     if camera_disabled:
         st.warning(
             "Kamera tidak dapat diakses. Gunakan panel Unggah Gambar di "
             "bawah sebagai mode cadangan."
         )
+    elif webrtc_streamer is not None:
+        predictor = _local_predictor()
+        if predictor is None:
+            st.error(MODEL_MISSING_MESSAGE)
+        else:
+            try:
+                _run_live(predictor, tts, mode, muted)
+            except RuntimeError as exc:
+                st.warning(str(exc))
     else:
-        camera = st.camera_input("Ambil gambar dari kamera")
+        st.info(
+            "Mode live belum aktif. Pasang dependensi demo live: "
+            f"`{LIVE_INSTALL_HINT}`."
+        )
 
     uploaded = st.file_uploader("Unggah gambar (JPG/PNG)",
                                 type=["jpg", "jpeg", "png"])
@@ -249,7 +363,7 @@ def main() -> None:
         ),
     )
 
-    source = camera if camera is not None else uploaded
+    source = uploaded
     frame_state = None
     if source is not None:
         data = source.getvalue()

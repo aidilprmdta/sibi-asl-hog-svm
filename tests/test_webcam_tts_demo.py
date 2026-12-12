@@ -1,5 +1,6 @@
 """Utilitas demo webcam OpenCV lokal (ROI, progress bar, overlay)."""
 import importlib.util
+import os
 from pathlib import Path
 
 import numpy as np
@@ -43,3 +44,31 @@ def test_overlay_draws_roi_topk_and_status():
     )
     assert drawn.shape == (240, 320, 3)
     assert np.count_nonzero(drawn) > 0
+
+
+def test_overlay_shows_waiting_message_without_hand():
+    module = _module()
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    drawn = module.draw_overlay(frame, None, [], 0.0, module.MODE_WORD,
+                                False, "", 30.0)
+    assert drawn.shape == (240, 320, 3)
+    assert np.count_nonzero(drawn) > 0
+
+
+def test_resolve_model_prefers_explicit_then_newest(tmp_path, monkeypatch):
+    module = _module()
+    newest = tmp_path / "artifacts/models/hogsvm-b/model.joblib"
+    newest.parent.mkdir(parents=True)
+    newest.write_bytes(b"joblib")
+    older = tmp_path / "artifacts/models/hogsvm-a/model.joblib"
+    older.parent.mkdir(parents=True)
+    older.write_bytes(b"joblib")
+    os.utime(older, (1, 1))
+    monkeypatch.chdir(tmp_path)
+
+    chosen = module.resolve_model("artifacts/models/hogsvm-b")
+    assert chosen == Path("artifacts/models/hogsvm-b/model.joblib")
+    fallback = module.resolve_model("artifacts/models/tidak_ada")
+    assert fallback == Path("artifacts/models/hogsvm-b/model.joblib")
+    monkeypatch.chdir(tmp_path / "artifacts")
+    assert module.resolve_model(str(tmp_path / "artifacts2")) is None

@@ -69,6 +69,19 @@ class TemporalStabilizer:
             "progress": min(elapsed / self.dwell_time_sec, 1.0),
         }
 
+    def reset(self, now: float | None = None) -> dict:
+        """Kosongkan buffer dan timer, mis. saat tangan keluar dari frame."""
+        self.buffer.clear()
+        self._candidate = None
+        self._since = self._clock() if now is None else now
+        return {
+            "letter": None,
+            "stable": None,
+            "locked": False,
+            "is_confident": False,
+            "progress": 0.0,
+        }
+
 
 class FingerspellingBuffer:
     """Rangkai huruf terkunci menjadi kata dan kalimat."""

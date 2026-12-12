@@ -8,7 +8,7 @@ RESULTS ?= artifacts/reports/results.csv
 HOST ?= 127.0.0.1
 PORT ?= 8000
 
-.PHONY: setup ingest train eval report serve demo test lint
+.PHONY: setup ingest train eval report serve demo demo-web test lint
 
 setup:
 	$(PY) -m pip install -e ".[dev]"
@@ -29,6 +29,9 @@ serve:
 	$(PY) -m sibi_hogsvm.cli api --host $(HOST) --port $(PORT) --model $(MODEL)/model.joblib --config $(CONFIG)
 
 demo:
+	$(PY) scripts/webcam_tts_demo.py --model-dir $(MODEL) --config $(CONFIG)
+
+demo-web:
 	$(PY) -m streamlit run src/sibi_hogsvm/demo/app.py
 
 test:

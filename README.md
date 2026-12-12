@@ -26,6 +26,7 @@ make setup        # = python -m pip install -e ".[dev]"
 ```
 
 Pembanding CNN (opsional, butuh torch): `python -m pip install -e ".[cnn]"`.
+Demo live MediaPipe (opsional): `python -m pip install -e ".[live]"`.
 
 ## Data sintetis dan pengujian
 
@@ -149,25 +150,36 @@ Kontrak lengkap dan kode error ada di `API Contract SIBI ASL HOG-SVM Service.md`
 curl.exe -F "file=@contoh.jpg" -F "top_k=3" http://127.0.0.1:8000/v1/predict
 ```
 
-## Demo webcam teks-ke-suara
+## Demo webcam live (teks-ke-suara)
+
+Demo utama: deteksi tangan otomatis **MediaPipe Hands** (kotak mengikuti
+tangan di mana saja, padding 20%) lalu **HOG + SVM** sebagai klasifier. Gestur
+ditahan ~1.2 detik, huruf terkunci, masuk ke teks, dan langsung diucapkan
+`AsyncTTSEngine` tanpa klik tombol. Tanpa tangan, layar menampilkan
+`Menunggu tangan...` dan SVM tidak dipanggil.
 
 ```powershell
-make demo         # streamlit run src/sibi_hogsvm/demo/app.py
+python -m pip install -e ".[live]"   # mediapipe + streamlit-webrtc
+make demo                            # OpenCV live, target utama ~30 FPS
 ```
 
-Demo web memakai `st.camera_input` dan TTS. API harus berjalan lebih dulu
-(`make serve`); alamat API default `http://localhost:8000` dan dapat diubah
-lewat `st.secrets` (`API_BASE`) atau variabel `SIBI_DEMO_TTS` untuk memilih
-mode TTS.
+Model dimuat otomatis dari `artifacts/models/` (default
+`hogsvm-sibi-64-v1`, atau `.joblib` terbaru). Bila belum ada, demo berhenti
+dengan pesan `Jalankan make train`. Kontrol: `q` keluar, `m` mute, `1/2` mode
+huruf/kata, SPASI spasi, BACKSPACE hapus huruf, `c` bersihkan, ENTER baca.
 
-Demo desktop native (OpenCV + TTS, tanpa browser) memakai model lokal:
+Demo web Streamlit memakai `webrtc_streamer` (bukan snapshot `camera_input`)
+dengan pipeline yang sama di server:
 
 ```powershell
-python scripts\webcam_tts_demo.py --model artifacts\models\hogsvm-sibi-64-v1\model.joblib
+make demo-web                        # http://localhost:8501
 ```
 
-Kontrol: `q` keluar, `m` mute, `1/2` mode huruf/kata, SPASI spasi dan ucapkan,
-BACKSPACE hapus huruf, `c` bersihkan, ENTER baca kalimat.
+`make demo-web` butuh `streamlit-webrtc`; bila belum terpasang, halaman
+menampilkan perintah `python -m pip install -e ".[live]"` dan mode unggah
+gambar tetap tersedia sebagai cadangan. API (`make serve`) hanya diperlukan
+untuk mode unggah/uji `POST /v1/predict`; mode live memakai model lokal.
+
 
 ## Perintah eksperimen tambahan
 

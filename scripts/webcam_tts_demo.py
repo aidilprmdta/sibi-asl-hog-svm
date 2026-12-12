@@ -1,7 +1,9 @@
-"""Demo webcam OpenCV lokal: ROI, dwell progress, dan TTS asinkron.
+"""Demo webcam live: MediaPipe Hands + HOG-SVM + TTS otomatis.
 
-Kontrol: q keluar · m mute · 1/2 mode · SPASI spasi & ucapkan ·
-BACKSPACE hapus huruf · c bersihkan · ENTER baca kalimat.
+Tangan dideteksi otomatis di mana saja di frame (tanpa ROI statis). Huruf
+terkunci setelah gestur ditahan ~1.2 detik, masuk ke teks, dan langsung
+diucapkan. Kontrol: q keluar, m mute, 1/2 mode, SPASI spasi, BACKSPACE hapus,
+c bersihkan, ENTER baca kalimat.
 """
 from __future__ import annotations
 
@@ -12,27 +14,22 @@ from collections import deque
 from pathlib import Path
 
 import cv2
-import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from sibi_hogsvm.config import Config
-from sibi_hogsvm.inference import (
-    AsyncTTSEngine,
-    FingerspellingBuffer,
-    SignLanguagePredictor,
-    TemporalStabilizer,
-)
+from sibi_hogsvm.inference import AsyncTTSEngine, SignLanguagePredictor
+from sibi_hogsvm.inference.hand_detector import MediaPipeHandDetector
+from sibi_hogsvm.inference.live import MODE_LETTER, MODE_WORD, LiveSignPipeline
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
-MODE_LETTER = "Huruf Langsung"
-MODE_WORD = "Rangkai Kata"
 KEYS = "q keluar | m mute | 1/2 mode | SPASI | BACKSPACE | c | ENTER"
+DEFAULT_MODEL_DIR = Path("artifacts/models/hogsvm-sibi-64-v1")
 
 
 def roi_box(width: int, height: int, ratio: float = 0.7):
-    """Kotak ROI persegi di tengah frame: (x1, y1, x2, y2)."""
+    """Kotak pandu statis; dipertahankan untuk fallback/uji overlay."""
     side = int(min(width, height) * ratio)
     x1 = (width - side) // 2
     y1 = (height - side) // 2
@@ -45,18 +42,45 @@ def progress_width(x1: int, x2: int, progress: float) -> int:
     return int((x2 - x1) * clamped)
 
 
-def draw_overlay(frame: np.ndarray, box, top: list[tuple[str, float]],
-                 progress: float, mode: str, muted: bool, text: str,
-                 fps: float) -> np.ndarray:
-    x1, y1, x2, y2 = box
-    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
-    filled = progress_width(x1, x2, progress)
-    cv2.rectangle(frame, (x1, y2 - 8), (x1 + filled, y2), (0, 255, 0), -1)
-    cv2.putText(frame, f"Tahan gestur {progress * 100:.0f}%",
-                (x1, y1 - 10), FONT, 0.55, (0, 255, 0), 1, cv2.LINE_AA)
+def resolve_model(explicit: str | Path) -> Path | None:
+    """Model dari path eksplisit, atau .joblib terbaru di artifacts/models."""
+    path = Path(explicit)
+    if path.is_dir() and (path / "model.joblib").is_file():
+        return path / "model.joblib"
+    if path.is_file():
+        return path
+    candidates = sorted(
+        Path("artifacts/models").glob("*/model.joblib"),
+        key=lambda item: item.stat().st_mtime,
+        reverse=True,
+    )
+    return candidates[0] if candidates else None
+
+
+def draw_overlay(frame, box, top, progress, mode, muted, text, fps,
+                 message: str | None = None):
+    """Gambar bbox dinamis + label/confidence, atau status menunggu tangan."""
+    if box is not None:
+        x1, y1, x2, y2 = box
+        cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
+        filled = progress_width(x1, x2, progress)
+        cv2.rectangle(frame, (x1, y2 - 8), (x1 + filled, y2), (0, 255, 0), -1)
+        cv2.putText(frame, f"Tahan gestur {progress * 100:.0f}%",
+                    (x1, y2 + 22), FONT, 0.55, (0, 255, 0), 1, cv2.LINE_AA)
+        if top:
+            label, score = top[0]
+            cv2.putText(frame, f"{label} {score * 100:.0f}%",
+                        (x1, max(24, y1 - 12)), FONT, 0.8, (0, 255, 0), 2,
+                        cv2.LINE_AA)
+            cv2.putText(frame, label, (x2 + 20, y1 + 60), FONT, 2.0,
+                        (0, 255, 0), 4, cv2.LINE_AA)
+    else:
+        height, width = frame.shape[:2]
+        cv2.putText(frame, message or "Menunggu tangan...",
+                    (max(10, width // 2 - 150), height // 2), FONT, 0.9,
+                    (0, 255, 255), 2, cv2.LINE_AA)
+
     if top:
-        cv2.putText(frame, top[0][0], (x2 + 20, y1 + 60), FONT, 2.0,
-                    (0, 255, 0), 4, cv2.LINE_AA)
         for rank, (label, score) in enumerate(top):
             cv2.putText(frame, f"{rank + 1}. {label} {score * 100:.0f}%",
                         (10, 30 + rank * 28), FONT, 0.7,
@@ -79,95 +103,81 @@ def draw_overlay(frame: np.ndarray, box, top: list[tuple[str, float]],
 
 def parse_args(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model-dir",
-                        default="artifacts/models/hogsvm-sibi-64-v1")
+    parser.add_argument("--model-dir", default=str(DEFAULT_MODEL_DIR),
+                        help="folder model atau path model.joblib")
     parser.add_argument("--config", default="configs/default.yaml")
     parser.add_argument("--camera", type=int, default=0)
-    parser.add_argument("--roi-ratio", type=float, default=0.7)
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     cfg = Config.from_yaml(args.config)
-    model_path = Path(args.model_dir) / "model.joblib"
-    if not model_path.is_file():
-        print(f"Model tidak ditemukan: {model_path}")
+    model_path = resolve_model(args.model_dir)
+    if model_path is None:
+        print("Model .joblib belum ada di artifacts/models.")
+        print("Jalankan `make train` (atau `make train MANIFEST=...`) dulu.")
         return 2
+    print(f"Model dimuat: {model_path}")
+
     predictor = SignLanguagePredictor(model_path, cfg.labels)
+    try:
+        detector = MediaPipeHandDetector()
+    except RuntimeError as exc:
+        print(exc)
+        return 2
     tts = AsyncTTSEngine(rate=cfg.serve.tts_rate)
-    stabilizer = TemporalStabilizer(
-        buffer_size=cfg.serve.buffer_size,
-        dwell_time_sec=cfg.serve.dwell_time_sec,
-        cooldown_sec=cfg.serve.dwell_time_sec,
-    )
-    buffer = FingerspellingBuffer()
-    muted = False
-    mode = MODE_WORD
+    pipeline = LiveSignPipeline(predictor, detector, cfg, tts=tts)
 
     capture = cv2.VideoCapture(args.camera)
     if not capture.isOpened():
-        print("Kamera tidak dapat diakses. Gunakan mode Unggah Gambar di demo "
-              "Streamlit.")
+        detector.close()
+        tts.close()
+        print("Kamera tidak dapat diakses.")
         return 2
 
     stamps: deque[float] = deque(maxlen=30)
-    progress = 0.0
-    top: list[tuple[str, float]] = []
     try:
         while True:
             ok, frame = capture.read()
             if not ok:
                 print("Frame kamera tidak dapat dibaca; keluar.")
                 return 2
-            height, width = frame.shape[:2]
-            box = roi_box(width, height, args.roi_ratio)
-            x1, y1, x2, y2 = box
-            result = predictor.predict_image(frame[y1:y2, x1:x2], top_k=3)
-            top = [(c["label"], c["score"]) for c in result["top_k"]]
-            status = stabilizer.update(result["prediction"]["label"],
-                                       result["is_confident"])
-            progress = status["progress"]
-            if status["locked"]:
-                letter = status["letter"]
-                if mode == MODE_LETTER:
-                    if not muted:
-                        tts.speak(letter, "char", cfg.serve.tts_rate)
-                else:
-                    buffer.append_char(letter)
-                    progress = 0.0
-
+            state = pipeline.process(frame)
             stamps.append(time.perf_counter())
             fps = ((len(stamps) - 1) / (stamps[-1] - stamps[0])
                    if len(stamps) > 1 and stamps[-1] > stamps[0] else 0.0)
-            draw_overlay(frame, box, top, progress, mode, muted,
-                         buffer.text(), fps)
-            cv2.imshow("SIBI/ASL HOG-SVM · Demo Teks & Suara", frame)
+            draw_overlay(frame, state["box"], state["top"],
+                         state["status"]["progress"], pipeline.mode,
+                         pipeline.muted, pipeline.buffer.text(), fps,
+                         message=state["message"])
+            cv2.imshow("SIBI/ASL HOG-SVM · Demo Live", frame)
 
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):
                 return 0
             if key == ord("m"):
-                muted = not muted
+                pipeline.set_muted(not pipeline.muted)
             elif key == ord("1"):
-                mode = MODE_LETTER
+                pipeline.mode = MODE_LETTER
             elif key == ord("2"):
-                mode = MODE_WORD
+                pipeline.mode = MODE_WORD
             elif key == ord(" "):
-                word = buffer.add_space()
-                if word and not muted:
-                    tts.speak(word, "word", cfg.serve.tts_rate)
+                if pipeline.mode == MODE_WORD:
+                    pipeline.speak(pipeline.buffer.add_space(), "word")
             elif key == 8:
-                buffer.backspace()
+                pipeline.buffer.backspace()
             elif key == ord("c"):
-                buffer.clear()
-            elif key == 13 and not muted:
-                tts.speak(buffer.text(), "sentence", cfg.serve.tts_rate)
+                pipeline.buffer.clear()
+            elif key == 13:
+                pipeline.speak(pipeline.buffer.text(), "sentence")
     finally:
         capture.release()
         cv2.destroyAllWindows()
+        detector.close()
         tts.close()
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
