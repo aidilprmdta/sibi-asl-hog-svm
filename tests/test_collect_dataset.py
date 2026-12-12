@@ -89,3 +89,27 @@ def test_draw_hud_keeps_frame_shape():
     out = _mod.draw_hud(frame, (170, 90, 470, 390), "A", 12, 100,
                         "signer_01/sibi_custom", burst_progress=(3, 30))
     assert out.shape == frame.shape
+
+
+def test_write_manifest_covers_signers_and_skips_dynamic_letters(tmp_path):
+    root = tmp_path / "sibi_custom"
+    for signer in ("signer_01", "signer_02"):
+        for letter in ("A", "B", "Z"):
+            letter_dir = root / signer / letter
+            letter_dir.mkdir(parents=True)
+            cv2.imwrite(str(letter_dir / f"{letter}_{signer}_0000.png"),
+                        np.zeros((8, 8), dtype=np.uint8))
+    (root / "consent_log.csv").write_text("x", encoding="utf-8")
+
+    manifest = _mod.write_manifest(root)
+    with manifest.open("r", encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+
+    assert len(rows) == 4
+    assert [row["label"] for row in rows] == ["A", "B", "A", "B"]
+    assert rows[0]["signer_id"] == "signer_01"
+    assert rows[2]["signer_id"] == "signer_02"
+    assert rows[0]["path"] == "signer_01/A/A_signer_01_0000.png"
+    assert rows[0]["dataset"] == "sibi_custom"
+    assert all("Z" != row["label"] for row in rows)
+

@@ -9,7 +9,8 @@ mereka dataset baru dengan ``signer_id`` terkontrol:
 Struktur keluaran: data/raw/{dataset_name}/{signer_id}/{huruf}/ untuk 24 huruf
 statis (A-I, K-Y). Tombol: SPACE = burst 30 frame (jeda 100 ms), s = satu foto,
 n/p = ganti huruf, q = keluar. Log persetujuan partisipan disimpan ke
-consent_log.csv (tanpa data pribadi).
+consent_log.csv (tanpa data pribadi). Di akhir sesi manifest.csv untuk semua
+penutur dibangun ulang otomatis di folder dataset.
 """
 from __future__ import annotations
 
@@ -27,7 +28,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from preprocessing.dataset_loader import IMAGE_SUFFIXES, STATIC_CLASSES  # noqa: E402
+from preprocessing.dataset_loader import IMAGE_SUFFIXES, STATIC_CLASSES
 
 DEFAULT_ROOT = Path("data/raw")
 DEFAULT_BURST_COUNT = 30
@@ -127,6 +128,40 @@ def update_consent_row(path, session_id: str, updates: dict) -> None:
         writer.writerows(rows)
 
 
+def write_manifest(dataset_root) -> Path:
+    """Bangun ulang manifest.csv untuk semua penutur di folder dataset.
+
+    Path relatif terhadap lokasi manifest sehingga bisa dipakai langsung oleh
+    ``sibi-hogsvm ingest``. Folder non-huruf (mis. J/Z) dan non-gambar dilewati.
+    """
+    dataset_root = Path(dataset_root)
+    allowed = set(STATIC_CLASSES)
+    rows = []
+    for signer_dir in sorted(dataset_root.iterdir()):
+        if not signer_dir.is_dir():
+            continue  # consent_log.csv dan berkas lain dilewati
+        for letter_dir in sorted(signer_dir.iterdir()):
+            label = letter_dir.name.upper()
+            if label not in allowed or not letter_dir.is_dir():
+                continue
+            for image in sorted(letter_dir.iterdir()):
+                if image.suffix.lower() not in IMAGE_SUFFIXES:
+                    continue
+                rows.append({
+                    "path": image.relative_to(dataset_root).as_posix(),
+                    "label": label,
+                    "signer_id": signer_dir.name,
+                    "dataset": dataset_root.name,
+                })
+    manifest = dataset_root / "manifest.csv"
+    with manifest.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(
+            fh, fieldnames=["path", "label", "signer_id", "dataset"])
+        writer.writeheader()
+        writer.writerows(rows)
+    return manifest
+
+
 def capture_burst(read_frame, roi_box, out_dir, letter: str, signer_id: str,
                   start_index: int, count: int, interval_ms: int,
                   show=None) -> list:
@@ -174,7 +209,7 @@ def draw_hud(frame: np.ndarray, roi_box, letter: str, letter_count: int,
         cv2.putText(frame, "Letakkan tangan di dalam kotak",
                     (x1, max(16, y1 - 12)), FONT, 0.5, (0, 255, 0), 1,
                     cv2.LINE_AA)
-    height, width = frame.shape[:2]
+    height, _width = frame.shape[:2]
     cv2.putText(frame,
                 "SPACE=burst | s=satu foto | n/p=huruf | q=keluar",
                 (10, height - 12), FONT, 0.5, (200, 200, 200), 1,
@@ -300,7 +335,9 @@ def main() -> None:
     update_consent_row(log_path, session["session_id"],
                        {"end_time": session["end_time"],
                         "images_captured": captured})
+    manifest_path = write_manifest(Path(args.root) / dataset_name)
     print(f"Sesi selesai: {captured} gambar baru. Log: {log_path}")
+    print(f"Manifest: {manifest_path} (jalankan make ingest dengan path ini)")
 
 
 if __name__ == "__main__":
