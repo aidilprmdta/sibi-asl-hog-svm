@@ -9,9 +9,14 @@ from skimage.feature import hog
 from .config import HogConfig
 
 
-def extract_hog(gray: np.ndarray, cfg: HogConfig) -> np.ndarray:
-    """Vektor HOG 1D float32; 64x64 default -> 1764, 128x128 -> 8100."""
-    return hog(
+def extract_hog(gray: np.ndarray, cfg: HogConfig,
+               visualize: bool = False):
+    """Vektor HOG 1D float32; 64x64 default -> 1764, 128x128 -> 8100.
+
+    Bila ``visualize``, kembalikan tuple ``(fitur, gambar_gradien)`` untuk
+    inspeksi mode debug; jalur audio/klasifikasi tetap memakai vektor saja.
+    """
+    result = hog(
         gray,
         orientations=cfg.orientations,
         pixels_per_cell=tuple(cfg.pixels_per_cell),
@@ -19,7 +24,12 @@ def extract_hog(gray: np.ndarray, cfg: HogConfig) -> np.ndarray:
         block_norm=cfg.block_norm,
         transform_sqrt=cfg.transform_sqrt,
         feature_vector=True,
-    ).astype(np.float32)
+        visualize=visualize,
+    )
+    if visualize:
+        features, hog_image = result
+        return features.astype(np.float32), hog_image
+    return result.astype(np.float32)
 
 
 def extract_hog_batch(

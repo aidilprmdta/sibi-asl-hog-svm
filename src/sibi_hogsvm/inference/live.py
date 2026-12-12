@@ -43,21 +43,34 @@ class LiveSignPipeline:
     def set_muted(self, muted: bool) -> None:
         self.muted = bool(muted)
 
+    def _with_plain_background(self, frame):
+        """Latar di belakang tangan jadi polos bila detector mendukung."""
+        segment = getattr(self.detector, "segment", None)
+        if not callable(segment):
+            return frame
+        segmented = segment(frame)
+        if segmented is None or segmented.shape[:2] != frame.shape[:2]:
+            return frame
+        return segmented
+
     def process(self, frame, now: float | None = None) -> dict:
         """Deteksi tangan tiap frame; tanpa tangan tidak memanggil SVM."""
         box = self.detector.detect(frame)
         if box is None:
             status = self.stabilizer.reset(now=now)
             return {"box": None, "top": [], "status": status,
-                    "message": WAITING_MESSAGE, "locked": None}
+                    "message": WAITING_MESSAGE, "locked": None,
+                    "roi": None, "preprocessed": None}
 
         x1, y1, x2, y2 = box
-        roi = frame[y1:y2, x1:x2]
-        if roi.size == 0:
+        raw_roi = frame[y1:y2, x1:x2]
+        if raw_roi.size == 0:
             status = self.stabilizer.reset(now=now)
             return {"box": None, "top": [], "status": status,
-                    "message": WAITING_MESSAGE, "locked": None}
+                    "message": WAITING_MESSAGE, "locked": None,
+                    "roi": None, "preprocessed": None}
 
+        roi = self._with_plain_background(frame)[y1:y2, x1:x2]
         result = self.predictor.predict_image(roi, top_k=3)
         top = [(item["label"], item["score"]) for item in result["top_k"]]
         status = self.stabilizer.update(
@@ -67,7 +80,9 @@ class LiveSignPipeline:
         if locked:
             self._lock(locked)
         return {"box": box, "top": top, "status": status,
-                "message": None, "locked": locked}
+                "message": None, "locked": locked,
+                "roi": raw_roi,
+                "preprocessed": result.get("preprocessed")}
 
     def _lock(self, letter: str) -> None:
         if self.mode != MODE_LETTER:

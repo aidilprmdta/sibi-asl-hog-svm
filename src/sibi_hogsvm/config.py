@@ -74,6 +74,10 @@ class ServeConfig(_StrictModel):
     dwell_time_sec: float = Field(default=1.2, gt=0.0)
     buffer_size: int = Field(default=15, ge=1)
     tts_rate: int = Field(default=150, gt=0)
+    # Demo webcam: simpan ROI/praproses/HOG saat tombol D + tampilkan PiP.
+    debug_roi: bool = False
+    # Nilai latar pengganti hasil segmentasi tangan (0 hitam, 255 putih).
+    hand_background: int = Field(default=0, ge=0, le=255)
 
 
 class Config(BaseSettings):

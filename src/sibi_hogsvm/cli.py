@@ -136,6 +136,8 @@ def _command_train(args: argparse.Namespace) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     _validate_label_coverage(rows, cfg, "Manifest training")
+    # Provenance: config.json mencatat dataset asal manifest, bukan default.
+    cfg.serve.trained_on = sorted({row["dataset"] for row in rows})
 
     if args.cache:
         cache_dir = Path(args.cache)

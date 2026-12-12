@@ -14,18 +14,23 @@ from collections import deque
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from sibi_hogsvm.config import Config
+from sibi_hogsvm.features import extract_hog
 from sibi_hogsvm.inference import AsyncTTSEngine, SignLanguagePredictor
 from sibi_hogsvm.inference.hand_detector import MediaPipeHandDetector
 from sibi_hogsvm.inference.live import MODE_LETTER, MODE_WORD, LiveSignPipeline
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
-KEYS = "q keluar | m mute | 1/2 mode | SPASI | BACKSPACE | c | ENTER"
+KEYS = "q keluar | m mute | 1/2 mode | SPASI | BACKSPACE | c | ENTER | D debug"
 DEFAULT_MODEL_DIR = Path("artifacts/models/hogsvm-sibi-64-v1")
+DEFAULT_DEBUG_DIR = Path("outputs/debug")
+PIP_SIZE = 160
+DEBUG_FILES = ("debug_raw_roi.png", "debug_preprocessed.png", "debug_hog.png")
 
 
 def roi_box(width: int, height: int, ratio: float = 0.7):
@@ -55,6 +60,67 @@ def resolve_model(explicit: str | Path) -> Path | None:
         reverse=True,
     )
     return candidates[0] if candidates else None
+
+
+def hog_visualization(preprocessed, config) -> np.ndarray | None:
+    """Visualisasi HOG 8-bit dari citra praproses yang masuk ke SVM."""
+    if preprocessed is None:
+        return None
+    _, hog_image = extract_hog(preprocessed, config.hog, visualize=True)
+    return cv2.normalize(hog_image, None, 0, 255, cv2.NORM_MINMAX).astype(
+        np.uint8
+    )
+
+
+def save_debug_artifacts(roi, preprocessed, hog_image,
+                         out_dir: str | Path = DEFAULT_DEBUG_DIR) -> list[Path]:
+    """Tulis ROI mentah, hasil praproses, dan visualisasi HOG ke folder debug."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name, image in zip(DEBUG_FILES, (roi, preprocessed, hog_image)):
+        if image is None:
+            continue
+        path = out / name
+        if cv2.imwrite(str(path), image):
+            written.append(path)
+    return written
+
+
+def draw_pip(frame: np.ndarray, preprocessed,
+             size: int = PIP_SIZE) -> np.ndarray:
+    """Tempel pratinjau input HOG sebagai Picture-in-Picture di pojok kanan."""
+    if preprocessed is None:
+        return frame
+    pip = cv2.resize(preprocessed, (size, size),
+                     interpolation=cv2.INTER_NEAREST)
+    pip = cv2.cvtColor(pip, cv2.COLOR_GRAY2BGR)
+    height, width = frame.shape[:2]
+    x1 = max(0, width - size - 10)
+    y1 = 10
+    x2 = min(width, x1 + size)
+    y2 = min(height, y1 + size)
+    frame[y1:y2, x1:x2] = pip[:y2 - y1, :x2 - x1]
+    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 255), 1)
+    cv2.putText(frame, "input HOG", (x1, min(height - 4, y2 + 16)), FONT,
+                0.45, (0, 255, 255), 1, cv2.LINE_AA)
+    return frame
+
+
+def print_model_metadata(predictor) -> dict:
+    """Cetak asal dataset, jumlah sampel latih, CV, dan kelas model aktif."""
+    info = predictor.describe()
+    trained_on = ", ".join(info["trained_on"]) or "tidak tercatat"
+    samples = info["trained_samples"]
+    cv_score = info["cv_macro_f1"]
+    print("Metadata model:")
+    print(f"  trained_on   : {trained_on}")
+    print(f"  sampel latih : {samples if samples is not None else 'tidak tercatat'}")
+    print("  CV macro-F1  : "
+          + (f"{float(cv_score):.4f}" if cv_score is not None
+             else "tidak tercatat"))
+    print(f"  classes_ ({len(info['classes'])}): {''.join(info['classes'])}")
+    return info
 
 
 def draw_overlay(frame, box, top, progress, mode, muted, text, fps,
@@ -107,6 +173,9 @@ def parse_args(argv: list[str] | None = None):
                         help="folder model atau path model.joblib")
     parser.add_argument("--config", default="configs/default.yaml")
     parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--debug-roi", action="store_true",
+                        help="aktifkan PiP input HOG + simpan 3 gambar saat D")
+    parser.add_argument("--debug-dir", default=str(DEFAULT_DEBUG_DIR))
     return parser.parse_args(argv)
 
 
@@ -121,8 +190,15 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Model dimuat: {model_path}")
 
     predictor = SignLanguagePredictor(model_path, cfg.labels)
+    print_model_metadata(predictor)
+    debug = bool(args.debug_roi or cfg.serve.debug_roi)
+    if debug:
+        print(f"Mode debug ROI aktif: tekan D untuk menyimpan "
+              f"{', '.join(DEBUG_FILES)} ke {args.debug_dir}")
     try:
-        detector = MediaPipeHandDetector()
+        detector = MediaPipeHandDetector(
+            background=cfg.serve.hand_background
+        )
     except RuntimeError as exc:
         print(exc)
         return 2
@@ -151,6 +227,8 @@ def main(argv: list[str] | None = None) -> int:
                          state["status"]["progress"], pipeline.mode,
                          pipeline.muted, pipeline.buffer.text(), fps,
                          message=state["message"])
+            if debug:
+                draw_pip(frame, state.get("preprocessed"))
             cv2.imshow("SIBI/ASL HOG-SVM · Demo Live", frame)
 
             key = cv2.waitKey(1) & 0xFF
@@ -169,6 +247,18 @@ def main(argv: list[str] | None = None) -> int:
                 pipeline.buffer.backspace()
             elif key == ord("c"):
                 pipeline.buffer.clear()
+            elif key in (ord("d"), ord("D")):
+                hog_image = hog_visualization(state.get("preprocessed"),
+                                              predictor.config)
+                written = save_debug_artifacts(
+                    state.get("roi"), state.get("preprocessed"), hog_image,
+                    args.debug_dir,
+                )
+                if written:
+                    print("Debug ROI disimpan: "
+                          + ", ".join(str(path) for path in written))
+                else:
+                    print("Tidak ada ROI tersimpan; tangan belum terdeteksi.")
             elif key == 13:
                 pipeline.speak(pipeline.buffer.text(), "sentence")
     finally:

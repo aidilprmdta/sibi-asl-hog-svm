@@ -33,3 +33,5 @@ serve:
   dwell_time_sec: 1.2
   buffer_size: 15
   tts_rate: 150
+  debug_roi: false
+  hand_background: 0

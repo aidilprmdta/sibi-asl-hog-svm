@@ -74,7 +74,11 @@ class SignLanguagePredictor:
         ]
 
     def predict_image(self, bgr_img: np.ndarray, top_k: int = 3) -> dict:
-        """Praproses -> HOG -> predict_proba, urut menurun + is_confident."""
+        """Praproses -> HOG -> predict_proba, urut menurun + is_confident.
+
+        ``preprocessed`` ikut dikembalikan supaya demo bisa menampilkan input
+        HOG persis (PiP/debug) tanpa menghitung ulang praproses.
+        """
         start = time.perf_counter()
         gray = preprocess_image(bgr_img, self.config.preprocess)
         vector = extract_hog(gray, self.config.hog)
@@ -85,8 +89,22 @@ class SignLanguagePredictor:
             "is_confident": bool(
                 top[0]["score"] >= self.confidence_threshold
             ),
+            "preprocessed": gray,
             "inference_ms": (time.perf_counter() - start) * 1000.0,
             "hand_detected": None,
+        }
+
+    def describe(self) -> dict:
+        """Metadata artefak untuk dicetak saat demo dijalankan."""
+        metrics = self.metrics if isinstance(self.metrics, dict) else {}
+        random_split = metrics.get("random_split") or {}
+        return {
+            "trained_on": list(self.config.serve.trained_on),
+            "trained_samples": metrics.get("trained_samples"),
+            "cv_macro_f1": random_split.get("random_split_cv_macro_f1"),
+            "classes": [str(label) for label in
+                        (self.model_classes if self.model_classes is not None
+                         else self.labels)],
         }
 
     def predict_topk(self, image: np.ndarray, cfg: Config, top_k: int,
