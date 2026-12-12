@@ -202,7 +202,8 @@ def main(argv: list[str] | None = None) -> int:
     except RuntimeError as exc:
         print(exc)
         return 2
-    tts = AsyncTTSEngine(rate=cfg.serve.tts_rate)
+    tts = AsyncTTSEngine(rate=cfg.serve.tts_rate,
+                         backend=cfg.serve.tts_backend)
     pipeline = LiveSignPipeline(predictor, detector, cfg, tts=tts)
 
     capture = cv2.VideoCapture(args.camera)

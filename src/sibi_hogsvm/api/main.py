@@ -42,7 +42,10 @@ def create_app(config: Config, predictor=None, tts=None,
                 except Exception:
                     app.state.predictor = None
         if app.state.tts is None:
-            app.state.tts = AsyncTTSEngine(rate=config.serve.tts_rate)
+            app.state.tts = AsyncTTSEngine(
+                rate=config.serve.tts_rate,
+                backend=config.serve.tts_backend,
+            )
         try:
             yield
         finally:

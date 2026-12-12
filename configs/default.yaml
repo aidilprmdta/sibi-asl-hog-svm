@@ -35,3 +35,4 @@ serve:
   tts_rate: 150
   debug_roi: false
   hand_background: 0
+  tts_backend: pyttsx3

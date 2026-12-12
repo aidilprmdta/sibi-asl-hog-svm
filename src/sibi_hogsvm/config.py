@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -78,6 +79,8 @@ class ServeConfig(_StrictModel):
     debug_roi: bool = False
     # Nilai latar pengganti hasil segmentasi tangan (0 hitam, 255 putih).
     hand_background: int = Field(default=0, ge=0, le=255)
+    # Mesin suara: pyttsx3 offline, atau edge-tts neural (fallback otomatis).
+    tts_backend: Literal["pyttsx3", "edge-tts"] = "pyttsx3"
 
 
 class Config(BaseSettings):

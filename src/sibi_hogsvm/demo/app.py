@@ -88,7 +88,8 @@ def _make_tts():
         return _NullTts()
     if choice == "recording":
         return _RecordingTts()
-    return AsyncTTSEngine(rate=CFG.serve.tts_rate)
+    return AsyncTTSEngine(rate=CFG.serve.tts_rate,
+                          backend=CFG.serve.tts_backend)
 
 
 def roi_box(width: int, height: int, ratio: float = 0.7) -> tuple[int, int, int, int]:
