@@ -234,8 +234,6 @@ def main(argv: list[str] | None = None) -> int:
     # Background masking di jalankan saat inferensi (bukan training) agar ROI
     # webcam punya latar polos; mode & warna dari config default.yaml.
     cleanup_mode = cfg.preprocess.background_mode
-    if cleanup_mode == "skin_hsv":
-        detector.segmentation = False
     cleanup = cleanup_mode if cleanup_mode in CLEAN_MODES else CLEAN_MODES[0]
     flipped = False
     try:

@@ -48,6 +48,12 @@ def test_plain_background_ignores_missing_or_mismatched_mask():
     assert plain_background(frame, np.ones((4, 4), np.float32)) is frame
 
 
+def test_plain_background_disabled_when_value_is_none():
+    frame = np.zeros((8, 8, 3), dtype=np.uint8)
+    mask = np.zeros((8, 8), dtype=np.float32)
+    assert plain_background(frame, mask, None) is frame
+
+
 def test_detector_segments_background_with_selfie_mask(monkeypatch):
     class _Seg:
         def __init__(self, **kwargs):

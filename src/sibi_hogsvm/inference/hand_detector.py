@@ -73,8 +73,9 @@ def plain_background(frame: np.ndarray, mask, value: int = 0) -> np.ndarray:
 
     ``mask`` adalah keluaran selfie_segmentation (float 0..1, HxW). Bila mask
     tidak ada atau ukurannya tidak cocok, frame dikembalikan apa adanya.
+    ``value`` None berarti masking dimatikan (mode latar "none").
     """
-    if frame is None or mask is None:
+    if frame is None or mask is None or value is None:
         return frame
     keep = np.asarray(mask, dtype=np.float32) > 0.5
     if keep.shape[:2] != frame.shape[:2]:
@@ -146,7 +147,7 @@ class MediaPipeHandDetector:
 
     def segment(self, frame) -> np.ndarray:
         """Salinan frame dengan latar di belakang tangan jadi warna polos."""
-        if self._segmenter is None:
+        if self._segmenter is None or self.background is None:
             return frame
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         try:
