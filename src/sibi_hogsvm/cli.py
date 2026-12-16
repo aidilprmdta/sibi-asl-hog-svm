@@ -267,6 +267,13 @@ def _command_train(args: argparse.Namespace) -> int:
     }
     output = save_artifacts(output, model, cfg, best_params, {
         "random_split": metrics,
+        "trained_on": sorted({str(row["dataset"]) for row in rows}),
+        "manifest": str(Path(args.manifest).resolve()),
+        "trained_samples": len(train_idx),
+        "test_samples": len(test_idx),
+        "cv_macro_f1": float(cv_score),
+        "best_params": best_params,
+        "augmentation": cfg.augmentation.model_dump(),
         "leave_one_signer_out_accuracy": (
             float(np.mean([fold["accuracy"] for fold in loso_scores]))
             if loso_scores else None

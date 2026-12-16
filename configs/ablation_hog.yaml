@@ -7,6 +7,8 @@ preprocess:
   grayscale: true
   pad_to_square: true
   use_hsv_skin: false
+  background_mode: none
+  bg_fill: 0
 hog:
   orientations: 6
   pixels_per_cell: [8, 8]
@@ -22,6 +24,12 @@ svm:
 split:
   test_size: 0.2
   inner_cv_splits: 4
+augmentation:
+  enabled: true
+  copies: 1
+  max_rotation_deg: 10.0
+  max_translation_px: 3
+  horizontal_flip: true
 serve:
   max_upload_mb: 5
   default_top_k: 3

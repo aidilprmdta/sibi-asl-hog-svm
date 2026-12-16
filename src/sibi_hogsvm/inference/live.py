@@ -53,9 +53,21 @@ class LiveSignPipeline:
             return frame
         return segmented
 
+    def _detect_box(self, frame):
+        """Kotak tangan; pakai kotak persegi 1:1 bila detector mendukung.
+
+        Persegi 1:1 + padding 20% membuat ROI live identik dengan ROI data
+        kalibrasi (`scripts/record_calibration.py`), sehingga `pad_to_square`
+        pada praproses tidak menambah pergeseran skala.
+        """
+        square = getattr(self.detector, "detect_square", None)
+        if callable(square):
+            return square(frame)
+        return self.detector.detect(frame)
+
     def process(self, frame, now: float | None = None) -> dict:
         """Deteksi tangan tiap frame; tanpa tangan tidak memanggil SVM."""
-        box = self.detector.detect(frame)
+        box = self._detect_box(frame)
         if box is None:
             status = self.stabilizer.reset(now=now)
             return {"box": None, "top": [], "status": status,

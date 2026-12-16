@@ -24,13 +24,17 @@ from sibi_hogsvm.features import extract_hog
 from sibi_hogsvm.inference import AsyncTTSEngine, SignLanguagePredictor
 from sibi_hogsvm.inference.hand_detector import MediaPipeHandDetector
 from sibi_hogsvm.inference.live import MODE_LETTER, MODE_WORD, LiveSignPipeline
-
 FONT = cv2.FONT_HERSHEY_SIMPLEX
-KEYS = "q keluar | m mute | 1/2 mode | SPASI | BACKSPACE | c | ENTER | D debug"
+KEYS = ("q keluar | m mute | 1/2 mode | SPASI | BACKSPACE | c | ENTER | "
+        "D debug | S snapshot | F flip | B latar")
 DEFAULT_MODEL_DIR = Path("artifacts/models/hogsvm-sibi-64-v1")
 DEFAULT_DEBUG_DIR = Path("outputs/debug")
 PIP_SIZE = 160
 DEBUG_FILES = ("debug_raw_roi.png", "debug_preprocessed.png", "debug_hog.png")
+SNAPSHOT_FILES = ("webcam_roi_raw.png", "webcam_preprocessed.png")
+# Mode pembersihan latar ROI; nama dipakai di terminal dan overlay.
+CLEAN_MODES = ("none", "skin_hsv", "mediapipe_mask")
+CLEAN_BACKGROUND = {"none": None, "skin_hsv": 0, "mediapipe_mask": 255}
 
 
 def roi_box(width: int, height: int, ratio: float = 0.7):
@@ -72,6 +76,22 @@ def hog_visualization(preprocessed, config) -> np.ndarray | None:
     )
 
 
+def image_stats(image) -> dict:
+    """shape, dtype, min/max/mean piksel; nilai pembanding dengan dataset asli."""
+    return {
+        "shape": image.shape,
+        "dtype": image.dtype,
+        "min": int(image.min()),
+        "max": int(image.max()),
+        "mean": float(image.mean()),
+    }
+
+
+def format_stats(stats: dict) -> str:
+    return (f"shape={stats['shape']} dtype={stats['dtype']} "
+            f"min={stats['min']} max={stats['max']} mean={stats['mean']:.2f}")
+
+
 def save_debug_artifacts(roi, preprocessed, hog_image,
                          out_dir: str | Path = DEFAULT_DEBUG_DIR) -> list[Path]:
     """Tulis ROI mentah, hasil praproses, dan visualisasi HOG ke folder debug."""
@@ -107,6 +127,19 @@ def draw_pip(frame: np.ndarray, preprocessed,
     return frame
 
 
+def draw_jitter_box(frame: np.ndarray, box, color=(255, 0, 255)):
+    """Kotak tipis di sekitar bbox MediaPipe: ketebalan landmark (skala 64x64).
+
+    Kalau tepi kotak ini tipis, landmark tangan mengecil di input HOG dan
+    prediksi bergeser dari gestur.
+    """
+    if box is None:
+        return frame
+    x1, y1, x2, y2 = box
+    cv2.rectangle(frame, (x1, y1), (x2, y2), color, 1)
+    return frame
+
+
 def print_model_metadata(predictor) -> dict:
     """Cetak asal dataset, jumlah sampel latih, CV, dan kelas model aktif."""
     info = predictor.describe()
@@ -124,7 +157,7 @@ def print_model_metadata(predictor) -> dict:
 
 
 def draw_overlay(frame, box, top, progress, mode, muted, text, fps,
-                 message: str | None = None):
+                 message: str | None = None, status: str = ""):
     """Gambar bbox dinamis + label/confidence, atau status menunggu tangan."""
     if box is not None:
         x1, y1, x2, y2 = box
@@ -162,7 +195,10 @@ def draw_overlay(frame, box, top, progress, mode, muted, text, fps,
     height, width = frame.shape[:2]
     cv2.putText(frame, f"FPS: {fps:.1f}", (10, height - 12), FONT, 0.55,
                 (0, 255, 255), 1, cv2.LINE_AA)
-    cv2.putText(frame, KEYS, (max(0, width - 520), height - 12), FONT, 0.45,
+    if status:
+        cv2.putText(frame, status, (10, 200), FONT, 0.5, (0, 255, 255), 1,
+                    cv2.LINE_AA)
+    cv2.putText(frame, KEYS, (max(0, width - 680), height - 12), FONT, 0.45,
                 (200, 200, 200), 1, cv2.LINE_AA)
     return frame
 
@@ -195,6 +231,13 @@ def main(argv: list[str] | None = None) -> int:
     if debug:
         print(f"Mode debug ROI aktif: tekan D untuk menyimpan "
               f"{', '.join(DEBUG_FILES)} ke {args.debug_dir}")
+    # Background masking di jalankan saat inferensi (bukan training) agar ROI
+    # webcam punya latar polos; mode & warna dari config default.yaml.
+    cleanup_mode = cfg.preprocess.background_mode
+    if cleanup_mode == "skin_hsv":
+        detector.segmentation = False
+    cleanup = cleanup_mode if cleanup_mode in CLEAN_MODES else CLEAN_MODES[0]
+    flipped = False
     try:
         detector = MediaPipeHandDetector(
             background=cfg.serve.hand_background
@@ -220,6 +263,10 @@ def main(argv: list[str] | None = None) -> int:
             if not ok:
                 print("Frame kamera tidak dapat dibaca; keluar.")
                 return 2
+            if flipped:
+                frame = cv2.flip(frame, 1)
+            # Mode latar hanya menyentuh ROI di pipeline, bukan frame kamera.
+            detector.background = CLEAN_BACKGROUND[cleanup]
             state = pipeline.process(frame)
             stamps.append(time.perf_counter())
             fps = ((len(stamps) - 1) / (stamps[-1] - stamps[0])
@@ -227,9 +274,11 @@ def main(argv: list[str] | None = None) -> int:
             draw_overlay(frame, state["box"], state["top"],
                          state["status"]["progress"], pipeline.mode,
                          pipeline.muted, pipeline.buffer.text(), fps,
-                         message=state["message"])
-            if debug:
-                draw_pip(frame, state.get("preprocessed"))
+                         message=state["message"],
+                         status=f"Latar: {cleanup} | Flip: "
+                                f"{'ya' if flipped else 'tidak'}")
+            draw_jitter_box(frame, state["box"])
+            draw_pip(frame, state.get("preprocessed"))
             cv2.imshow("SIBI/ASL HOG-SVM · Demo Live", frame)
 
             key = cv2.waitKey(1) & 0xFF
@@ -260,6 +309,29 @@ def main(argv: list[str] | None = None) -> int:
                           + ", ".join(str(path) for path in written))
                 else:
                     print("Tidak ada ROI tersimpan; tangan belum terdeteksi.")
+            elif key in (ord("s"), ord("S")):
+                preprocessed = state.get("preprocessed")
+                roi = state.get("roi")
+                if preprocessed is None or roi is None:
+                    print("Snapshot dilewati; tangan belum terdeteksi.")
+                else:
+                    out = Path(args.debug_dir)
+                    out.mkdir(parents=True, exist_ok=True)
+                    for name, image in zip(SNAPSHOT_FILES, (roi, preprocessed)):
+                        cv2.imwrite(str(out / name), image)
+                    print(f"Snapshot: {out / SNAPSHOT_FILES[0]}, "
+                          f"{out / SNAPSHOT_FILES[1]}")
+                    print(f"  ROI mentah : {format_stats(image_stats(roi))}")
+                    print(f"  Praproses  : "
+                          f"{format_stats(image_stats(preprocessed))}")
+                    print(f"  Pembanding : {out / 'dataset_sample_C.png'}")
+            elif key in (ord("f"), ord("F")):
+                flipped = not flipped
+                print(f"Flip horizontal: {'aktif' if flipped else 'nonaktif'}")
+            elif key in (ord("b"), ord("B")):
+                index = CLEAN_MODES.index(cleanup)
+                cleanup = CLEAN_MODES[(index + 1) % len(CLEAN_MODES)]
+                print(f"Mode latar ROI: {cleanup}")
             elif key == 13:
                 pipeline.speak(pipeline.buffer.text(), "sentence")
     finally:

@@ -40,6 +40,34 @@ def landmarks_to_box(landmarks, width: int, height: int,
     return x1, y1, x2, y2
 
 
+def landmarks_to_square_box(landmarks, width: int, height: int,
+                            padding: float = HAND_PADDING
+                            ) -> tuple[int, int, int, int]:
+    """Kotak persegi 1:1 dari 21 landmark + padding 20% (dipotong ke frame).
+
+    Sisi persegi mengikuti dimensi terpanjang tangan sehingga jari tidak
+    terpotong; preproses (`pad_to_square`) kemudian tidak menambah distorsi.
+    """
+    xs = [float(point.x) for point in landmarks]
+    ys = [float(point.y) for point in landmarks]
+    left, right = min(xs), max(xs)
+    top, bottom = min(ys), max(ys)
+    span_x = (right - left) * width
+    span_y = (bottom - top) * height
+    side = max(span_x, span_y) * (1.0 + 2.0 * padding)
+    center_x = (left + right) * 0.5 * width
+    center_y = (top + bottom) * 0.5 * height
+    x1 = round(center_x - side / 2.0)
+    y1 = round(center_y - side / 2.0)
+    x2 = round(center_x + side / 2.0)
+    y2 = round(center_y + side / 2.0)
+    x1, y1 = max(0, x1), max(0, y1)
+    x2, y2 = min(width, x2), min(height, y2)
+    if x2 <= x1 or y2 <= y1:
+        return landmarks_to_box(landmarks, width, height, padding)
+    return x1, y1, x2, y2
+
+
 def plain_background(frame: np.ndarray, mask, value: int = 0) -> np.ndarray:
     """Ganti piksel latar (mask <= 0.5) dengan warna polos ``value``.
 
@@ -102,6 +130,17 @@ class MediaPipeHandDetector:
             return None
         height, width = frame.shape[:2]
         return landmarks_to_box(
+            result.multi_hand_landmarks[0].landmark, width, height, self.padding
+        )
+
+    def detect_square(self, frame) -> tuple[int, int, int, int] | None:
+        """Kotak persegi 1:1 + padding 20%: ROI yang sama dengan preproses."""
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        result = self._hands.process(rgb)
+        if not result.multi_hand_landmarks:
+            return None
+        height, width = frame.shape[:2]
+        return landmarks_to_square_box(
             result.multi_hand_landmarks[0].landmark, width, height, self.padding
         )
 

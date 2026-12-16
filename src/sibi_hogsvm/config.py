@@ -25,7 +25,12 @@ class PreprocessConfig(_StrictModel):
     size: int = Field(default=64, ge=8)
     grayscale: bool = True
     pad_to_square: bool = True
+    # Legacy: ekuivalen background_mode="skin_hsv" bila background_mode="none".
     use_hsv_skin: bool = False
+    # none | skin_hsv | mediapipe_mask
+    background_mode: Literal["none", "skin_hsv", "mediapipe_mask"] = "none"
+    # Nilai pengisi latar setelah masking: 0 hitam, 255 putih.
+    bg_fill: int = Field(default=0, ge=0, le=255)
 
 
 class HogConfig(_StrictModel):

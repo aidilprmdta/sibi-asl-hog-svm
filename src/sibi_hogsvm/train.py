@@ -129,6 +129,8 @@ def train_model(
     summary.setdefault("cv_macro_f1", float(cv_score))
     summary.setdefault("best_params", best_params)
     summary.setdefault("trained_samples", len(y))
+    summary.setdefault("trained_on", list(cfg.serve.trained_on))
+    summary.setdefault("augmentation", cfg.augmentation.model_dump())
     output = Path(
         output_dir if output_dir is not None
         else Path("artifacts/models") / cfg.serve.model_id
@@ -160,6 +162,10 @@ def save_artifacts(
             "class_weight": cfg.svm.class_weight,
             "best_params": best_params,
         },
+        "augmentation": cfg.augmentation.model_dump(),
+        "trained_on": list(cfg.serve.trained_on),
+        "trained_samples": metrics.get("trained_samples"),
+        "cv_macro_f1": metrics.get("cv_macro_f1"),
         "config": cfg.model_dump(),
     }
     (out / "config.json").write_text(

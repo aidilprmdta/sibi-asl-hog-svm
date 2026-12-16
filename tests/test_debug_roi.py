@@ -11,6 +11,7 @@ from sibi_hogsvm.config import Config
 from sibi_hogsvm.features import extract_hog
 from sibi_hogsvm.inference.hand_detector import (
     MediaPipeHandDetector,
+    landmarks_to_square_box,
     plain_background,
 )
 from sibi_hogsvm.inference.live import LiveSignPipeline
@@ -140,6 +141,96 @@ def test_draw_pip_keeps_frame_shape_and_paints_corner():
     assert out.shape == frame.shape
     assert out[20, 320 - 90].any()
     assert out[200, 20].sum() == 0
+
+
+def test_image_stats_and_format_match_dataset_comparison():
+    image = np.full((64, 64), 7, dtype=np.uint8)
+    stats = _module.image_stats(image)
+    assert stats["shape"] == (64, 64) and stats["dtype"] == np.uint8
+    assert stats["min"] == stats["max"] == 7
+    text = _module.format_stats(stats)
+    assert "shape=(64, 64)" in text and "mean=7.00" in text
+
+
+def test_clean_modes_map_to_background_values():
+    assert _module.CLEAN_MODES[0] == "none"
+    assert _module.CLEAN_BACKGROUND["none"] is None
+    assert _module.CLEAN_BACKGROUND["skin_hsv"] == 0
+    assert _module.CLEAN_BACKGROUND["mediapipe_mask"] == 255
+
+
+def test_draw_jitter_box_draws_thin_edge_and_ignores_none():
+    frame = np.zeros((60, 60, 3), dtype=np.uint8)
+    assert _module.draw_jitter_box(frame, None) is frame
+    out = _module.draw_jitter_box(frame, (10, 10, 50, 50))
+    assert out[10, 30].any() and not out[12, 30].any()  # tepi 1px saja
+
+
+def test_diagnose_sync_reads_manifest_labels():
+    """Diagnosa membaca 5 label dari manifest dan menyimpan praproses sampel C."""
+    path = Path(__file__).resolve().parents[1] / "scripts" / "diagnose_sync.py"
+    spec = importlib.util.spec_from_file_location("diagnose_sync", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    assert module.LABELS == ("A", "B", "C", "L", "O")
+    assert module.DUMP_FILE == "dataset_sample_C.png"
+    manifest = Path("manifests/manifest_sibi.csv")
+    if not manifest.is_file():
+        return
+    grouped = module.manifest_paths(manifest)
+    assert set(grouped) == set(module.LABELS)
+    assert all(grouped[label] for label in module.LABELS)
+
+
+def test_square_box_is_one_to_one_with_padding():
+    """Kotak ROI webcam harus persegi 1:1 dengan padding 20% terpotong frame."""
+    class _P:
+        def __init__(self, x, y):
+            self.x, self.y = x, y
+
+    # Tangan 100x40 px di frame 640x480: bbox non-persegi.
+    corners = [_P(0.40, 0.40), _P(0.50, 0.40), _P(0.40, 0.45), _P(0.50, 0.45)]
+    x1, y1, x2, y2 = landmarks_to_square_box(corners, 640, 480, 0.20)
+    assert (x2 - x1) == (y2 - y1)  # persegi 1:1
+    side = 0.10 * 640 * 1.4
+    assert abs((x2 - x1) - side) <= 2
+    assert x1 >= 0 and y1 >= 0 and x2 <= 640 and y2 <= 480
+
+
+def test_square_box_falls_back_when_clamped_empty():
+    class _P:
+        def __init__(self, x, y):
+            self.x, self.y = x, y
+
+    # Semua landmark di satu titik: kotak degenerasi -> fallback bbox biasa.
+    points = [_P(0.5, 0.5) for _ in range(21)]
+    box = landmarks_to_square_box(points, 100, 100, 0.20)
+    assert box[2] > box[0] and box[3] > box[1]
+
+
+def test_live_pipeline_prefers_square_detector():
+    class _Detector:
+        square_called = False
+
+        def detect(self, frame):
+            return 1, 1, 5, 5
+
+        def detect_square(self, frame):
+            self.square_called = True
+            return 0, 0, 8, 8
+
+    class _Predictor:
+        def predict_image(self, roi, top_k=3):
+            return {"prediction": {"label": "A", "score": 1.0},
+                    "top_k": [{"label": "A", "score": 1.0}],
+                    "is_confident": True,
+                    "preprocessed": np.zeros((64, 64), dtype=np.uint8)}
+
+    detector = _Detector()
+    pipeline = LiveSignPipeline(_Predictor(), detector, CFG)
+    pipeline.process(np.zeros((16, 16, 3), dtype=np.uint8), now=0.0)
+    assert detector.square_called is True
 
 
 def test_print_model_metadata_shows_provenance(capsys):

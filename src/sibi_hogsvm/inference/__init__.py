@@ -1,5 +1,9 @@
 """Inferensi ringan: predictor, stabilizer temporal, deteksi tangan, dan TTS."""
-from .hand_detector import MediaPipeHandDetector, landmarks_to_box
+from .hand_detector import (
+    MediaPipeHandDetector,
+    landmarks_to_box,
+    landmarks_to_square_box,
+)
 from .live import LiveSignPipeline
 from .predictor import SignLanguagePredictor
 from .temporal_stabilizer import FingerspellingBuffer, TemporalStabilizer
@@ -17,6 +21,7 @@ __all__ = [
     "SignLanguagePredictor",
     "TemporalStabilizer",
     "landmarks_to_box",
+    "landmarks_to_square_box",
     "render_browser_tts_js",
 ]
 

@@ -68,6 +68,11 @@ def test_default_yaml_is_valid_and_matches_spec():
     assert cfg.seed == 42
     assert cfg.preprocess.size == 64
     assert cfg.preprocess.use_hsv_skin is False
+    assert cfg.preprocess.background_mode == "none"
+    assert cfg.preprocess.bg_fill == 0
+    assert cfg.augmentation.enabled is True
+    assert cfg.augmentation.max_rotation_deg == pytest.approx(10.0)
+    assert cfg.augmentation.horizontal_flip is True
     assert cfg.hog.orientations == 9
     assert cfg.hog.pixels_per_cell == [8, 8]
     assert cfg.hog.cells_per_block == [2, 2]

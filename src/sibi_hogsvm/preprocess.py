@@ -32,8 +32,15 @@ def preprocess_image(img: np.ndarray, cfg: PreprocessConfig) -> np.ndarray:
     elif img.ndim == 3 and img.shape[2] in (3, 4):
         if img.shape[2] == 4:
             img = _composite_on_white(img)
-        if cfg.use_hsv_skin:
-            img = _apply_skin_mask(img)
+        mode = cfg.background_mode
+        if mode == "none" and cfg.use_hsv_skin:
+            mode = "skin_hsv"  # opsi lama tetap berjalan
+        if mode == "skin_hsv":
+            img = _apply_skin_mask(img, cfg.bg_fill)
+        elif mode == "mediapipe_mask":
+            # MediaPipe membersihkan latar di pipeline live (sebelum fungsi ini
+            # dipanggil); di sini hanya jaga kontrak: gambar sudah bersih.
+            pass
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     else:
         raise ValueError("citra harus grayscale, BGR 3 kanal, atau BGRA 4 kanal")
@@ -52,12 +59,14 @@ def _composite_on_white(img: np.ndarray) -> np.ndarray:
     return np.clip(blended, 0, 255).astype(np.uint8)
 
 
-def _apply_skin_mask(img: np.ndarray) -> np.ndarray:
-    """Pertahankan piksel berkulit di rentang HSV; sisanya jadi hitam (H-03)."""
+def _apply_skin_mask(img: np.ndarray, fill: int = 0) -> np.ndarray:
+    """Pertahankan piksel berkulit di rentang HSV; sisanya jadi warna polos."""
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, SKIN_LOWER, SKIN_UPPER)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, SKIN_KERNEL)
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, SKIN_KERNEL)
+    if fill:
+        return cv2.bitwise_or(img, np.full_like(img, int(fill)), mask=~mask)
     return cv2.bitwise_and(img, img, mask=mask)
 
 
