@@ -53,7 +53,7 @@ def manifest_for_folder(folder: Path) -> list[dict]:
             if image.suffix.lower() not in {".png", ".jpg", ".jpeg"}:
                 continue
             rows.append({
-                "path": str(image),
+                "path": str(image.resolve()),
                 "label": label,
                 "signer_id": "signer_webcam",
                 "dataset": "webcam_calib",
