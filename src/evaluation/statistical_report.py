@@ -319,3 +319,4 @@ def build_report(evaluations: list, baseline_name: str = "HOG+SVM",
         "markdown": str(markdown),
         "latex": str(latex),
     }
+
