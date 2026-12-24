@@ -12,8 +12,8 @@ dependencies = [
   "joblib",
   "kagglehub",
   "matplotlib",
-  "numpy",
-  "opencv-python-headless",
+  "numpy>=1.26.4,<2",
+  "opencv-contrib-python==4.11.0.86",
   "pandas",
   "pydantic>=2",
   "pydantic-settings>=2",
@@ -21,8 +21,8 @@ dependencies = [
   "pyttsx3",
   "pyyaml",
   "requests",
-  "scikit-image",
-  "scikit-learn",
+  "scikit-image>=0.25.2,<0.26",
+  "scikit-learn>=1.7.2,<1.8",
   "seaborn",
   "streamlit",
   "typer",
@@ -33,7 +33,7 @@ dependencies = [
 dev = ["pytest", "pytest-cov", "httpx", "ruff"]
 cnn = ["torch"]
 # Demo live: MediaPipe Hands (auto-crop) + streaming web Streamlit.
-live = ["mediapipe>=0.10", "streamlit-webrtc>=0.47"]
+live = ["mediapipe>=0.10,<0.11", "streamlit-webrtc>=0.47"]
 # TTS neural opsional; butuh jaringan saat demo (fallback ke pyttsx3).
 edge = ["edge-tts"]
 
