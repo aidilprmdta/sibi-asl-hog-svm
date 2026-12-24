@@ -8,6 +8,7 @@ __pycache__/
 .venv/
 .venv312/
 .venv-wsl/
+.venv-compat/
 
 # C extensions
 *.so
