@@ -4,12 +4,20 @@ Dipakai bila `make train` tidak bisa jalan di mesin ini (mis. Smart App Control
 memblokir scikit-learn). SVM memakai C/gamma tengah dari grid default; hasilnya
 sanity check pipeline (preprocess -> HOG -> SVM), bukan skor final.
 
+Memakai gambar lokal Mendeley Data SIBI #2 (DOI 10.17632/xdn2gj38xf.1, CC BY 4.0),
+bukan cache Kaggle. Arahkan `SIBI_DATA_ROOT` ke folder `Mono_Background` hasil
+ekstraksi dataset (berisi subfolder A..Y tanpa J dan Z), contoh:
+
+    PowerShell : $env:SIBI_DATA_ROOT = "C:\\data\\SIBI\\Mono_Background"
+    bash       : export SIBI_DATA_ROOT=/data/SIBI/Mono_Background
+
     python scripts\demo_one.py A
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -26,12 +34,30 @@ from sibi_hogsvm.features import extract_hog
 from sibi_hogsvm.inference import SignLanguagePredictor
 from sibi_hogsvm.preprocess import preprocess_image
 
-SIBI_ROOT = Path(
-    r"C:\Users\ASUS\.cache\kagglehub\datasets\alvinbintang\sibi-dataset"
-    r"\versions\1\SIBI"
-)
 DEMO_MODEL = Path("artifacts/models/demo-hogsvm")
 PER_CLASS = 100
+
+
+def resolve_sibi_root(env_value: str | None) -> Path:
+    """Ambil direktori Mono_Background dari ``SIBI_DATA_ROOT`` dan validasi."""
+    if not env_value:
+        raise SystemExit(
+            "SIBI_DATA_ROOT belum diatur. Arahkan ke folder Mono_Background "
+            "dari Mendeley Data SIBI #2 (DOI 10.17632/xdn2gj38xf.1), contoh:\n"
+            '  PowerShell: $env:SIBI_DATA_ROOT = "C:\\data\\SIBI\\Mono_Background"\n'
+            "  bash: export SIBI_DATA_ROOT=/data/SIBI/Mono_Background"
+        )
+    root = Path(env_value)
+    if not root.is_dir():
+        raise SystemExit(f"SIBI_DATA_ROOT bukan direktori: {root}")
+    missing = [label for label in "ABCDEGHIKLMNOPRSTUVWXY"
+               if not (root / label).is_dir()]
+    if missing:
+        raise SystemExit(
+            f"SIBI_DATA_ROOT tidak berisi folder kelas: {', '.join(missing)}. "
+            f"Periksa kembali path: {root}"
+        )
+    return root
 
 
 def load_features(folder: Path, cfg: Config, limit: int) -> np.ndarray:
@@ -51,16 +77,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", default="configs/default.yaml")
     args = parser.parse_args(argv)
 
+    sibi_root = resolve_sibi_root(os.environ.get("SIBI_DATA_ROOT"))
     cfg = Config.from_yaml(args.config)
-    query = min((SIBI_ROOT / args.label).glob("*"))
+    query = min((sibi_root / args.label).glob("*"))
     print(f"Gambar uji : {query}")
     label_path = DEMO_MODEL / "model.joblib"
 
     if not label_path.is_file():
-        # Model demo: 24 kelas x 100 gambar, gambar uji dikeluarkan dari latih.
+        # Model demo: 24 kelas x <=PER_CLASS gambar, gambar uji dikeluarkan.
         X, y = [], []
         for label in cfg.labels:
-            features = load_features(SIBI_ROOT / label, cfg, PER_CLASS)
+            features = load_features(sibi_root / label, cfg, PER_CLASS)
             X.append(features)
             y += [label] * len(features)
         X = np.asarray(np.vstack(X))

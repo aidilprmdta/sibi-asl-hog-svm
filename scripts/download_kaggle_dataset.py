@@ -1,4 +1,13 @@
-"""Download the SIBI Kaggle dataset into the local Kaggle cache."""
+"""Download the SIBI Kaggle dataset into the local Kaggle cache.
+
+ALTERNATIVE DOWNLOADER, NOT USED IN THE MAIN EXPERIMENTS.
+
+The main experiment uses the Mendeley Data SIBI #2 dataset
+(DOI: 10.17632/xdn2gj38xf.1, CC BY 4.0). This script targets the Kaggle
+dataset ``alvinbintang/sibi-dataset`` which is a different dataset and
+was NOT used for any reported experiment. Keep it only as an optional
+fallback data source.
+"""
 from __future__ import annotations
 
 import argparse

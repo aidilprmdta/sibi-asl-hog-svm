@@ -1,6 +1,6 @@
-# SIBI/ASL HOG-SVM
+# SIBI HOG-SVM
 
-Klasifikasi alfabet isyarat statis SIBI/ASL dengan HOG dan SVM RBF, lengkap
+Klasifikasi alfabet isyarat statis SIBI dengan HOG dan SVM RBF, lengkap
 dengan REST API dan demo webcam teks-ke-suara. Hanya 24 huruf statis
 (A-I, K-Y); J dan Z dinamis dan tidak didukung.
 
@@ -15,7 +15,7 @@ Alur singkat: siapkan manifest lalu `make ingest` > `make train` > `make eval`
 
 Semua target `make` hanyalah pembungkus perintah Python. Bila `make` tidak
 tersedia, jalankan padanannya langsung, mis.
-`python -m sibi_hogsvm.cli train --manifest manifests/manifest_sibi.csv`.
+`python -m sibi_hogsvm.cli train --manifest manifests/manifest_sibi2.csv`.
 
 ## Instalasi
 
@@ -55,10 +55,18 @@ Manifest wajib berkolom `path,label,signer_id,dataset`; `path` boleh relatif
 terhadap lokasi manifest.
 
 1. **Siapkan data.** Pilih salah satu:
-   - Dataset Kaggle: `python scripts\download_kaggle_dataset.py`, lalu
+   - Dataset Mendeley SIBI #2 (DOI 10.17632/xdn2gj38xf.1, CC BY 4.0):
+     unduh dari https://doi.org/10.17632/xdn2gj38xf.1 lalu jalankan
+     `python scripts\prepare_sibi_dataset.py --input <folder hasil unduhan> --output manifests\manifest_sibi2.csv`.
+   - Dataset Kaggle alternatif (tidak dipakai eksperimen utama):
+     `python scripts\download_kaggle_dataset.py`, lalu
      `python scripts\prepare_sibi_dataset.py --input <cache> --output manifests\manifest_sibi.csv`.
    - Rekaman sendiri dengan `signer_id` terkontrol: lihat bagian
      [Perekam dataset](#perekam-dataset-per-penutur).
+
+   Reproduksi eksperimen memakai `manifests/manifest_sibi2.csv`. Manifest lama
+   `manifests/manifest_sibi.csv` adalah dataset alternatif/arsip, bukan manifest
+   eksperimen utama (lihat `manifests/README.md`).
 2. **Validasi manifest.** Cek label di luar 24 kelas, path ganda, file hilang,
    dan gambar tidak terbaca. Gagal dengan pesan yang menyebut baris.
 
@@ -91,12 +99,12 @@ Variabel yang bisa di-override di setiap target:
 
 ```powershell
 make train CONFIG=configs/ablation_hog.yaml
-make eval MANIFEST=manifests/manifest_sibi.csv RESULTS=artifacts/reports/results_sibi.csv
+make eval MANIFEST=manifests/manifest_sibi2.csv RESULTS=artifacts/reports/results_sibi.csv
 make report RESULTS=artifacts/reports/results_sibi.csv
 make serve MODEL=artifacts/models/hogsvm-sibi-64-v1 PORT=8080
 ```
 
-Default: `MANIFEST=manifests/manifest_sibi.csv`,
+Default: `MANIFEST=manifests/manifest_sibi2.csv`,
 `CONFIG=configs/default.yaml`, `MODEL=artifacts/models/hogsvm-sibi-64-v1`,
 `RESULTS=artifacts/reports/results.csv`, `HOST=127.0.0.1`, `PORT=8000`.
 
@@ -184,11 +192,11 @@ untuk mode unggah/uji `POST /v1/predict`; mode live memakai model lokal.
 ## Perintah eksperimen tambahan
 
 ```powershell
-sibi-hogsvm cross --train-manifest manifests\manifest_sibi.csv --test-manifest manifests\manifest_asl.csv --train-dataset sibi --test-dataset asl
-sibi-hogsvm baseline-knn --train-manifest manifests\manifest_sibi.csv --test-manifest manifests\manifest_asl.csv
-sibi-hogsvm ablate --manifest manifests\manifest_sibi.csv --dataset sibi
-sibi-hogsvm baseline-cnn --train-manifest manifests\manifest_sibi.csv --test-manifest manifests\manifest_asl.csv
-python scripts\cache_hog_features.py --manifest manifests\manifest_sibi.csv --config configs\default.yaml
+sibi-hogsvm cross --train-manifest manifests\manifest_sibi2.csv --test-manifest manifests\manifest_asl.csv --train-dataset sibi --test-dataset asl
+sibi-hogsvm baseline-knn --train-manifest manifests\manifest_sibi2.csv --test-manifest manifests\manifest_asl.csv
+sibi-hogsvm ablate --manifest manifests\manifest_sibi2.csv --dataset sibi
+sibi-hogsvm baseline-cnn --train-manifest manifests\manifest_sibi2.csv --test-manifest manifests\manifest_asl.csv
+python scripts\cache_hog_features.py --manifest manifests\manifest_sibi2.csv --config configs\default.yaml
 python scripts\visualize_pipeline.py --image contoh.png
 ```
 
@@ -201,10 +209,14 @@ Augmentasi dikonfigurasi lewat `augmentation` di YAML (nonaktif default;
 src/sibi_hogsvm/     CLI, config, train/eval/report, API, demo Streamlit
 src/preprocessing/   loader, HOG, augmentasi
 scripts/             unduh/inventaris dataset, perekam, cache, demo webcam
+manifests/           manifest eksperimen (manifest_sibi2.csv) + catatan README
+docs/                LAPORAN_AKADEMIS.md (salinan laporan)
 configs/             default.yaml, ablation_hog.yaml
 tests/               suite pytest + fixture sintetis
 artifacts/           model, metrik, laporan (tidak masuk git)
 ```
 
-Dataset besar, model, dan hasil olahan tidak dimasukkan ke git.
+Dataset besar, model, dan hasil olahan tidak dimasukkan ke git. Laporan akademis
+tersedia di `docs/LAPORAN_AKADEMIS.md` (salinan dari
+`artifacts/reports/LAPORAN_AKADEMIS.md`).
 

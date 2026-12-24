@@ -1,7 +1,7 @@
 # Target utama SIBI/ASL HOG-SVM. Override variabel lewat CLI, mis.
 # make train CONFIG=configs/ablation_hog.yaml
 PY ?= python
-MANIFEST ?= manifests/manifest_sibi.csv
+MANIFEST ?= manifests/manifest_sibi2.csv
 CONFIG ?= configs/default.yaml
 MODEL ?= artifacts/models/hogsvm-sibi-64-v1
 RESULTS ?= artifacts/reports/results.csv
