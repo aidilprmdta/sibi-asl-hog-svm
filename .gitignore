@@ -232,6 +232,7 @@ __marimo__/
 # SIBI HOG-SVM project artifacts (dataset besar & model tidak masuk git)
 data/raw/
 data/processed/
+SIBI Indonesian Sign Language Alphabet Image Datas/
 artifacts/
 outputs/
 .feature_cache/
