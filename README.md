@@ -1,222 +1,318 @@
 # SIBI HOG-SVM
 
-Klasifikasi alfabet isyarat statis SIBI dengan HOG dan SVM RBF, lengkap
-dengan REST API dan demo webcam teks-ke-suara. Hanya 24 huruf statis
-(A-I, K-Y); J dan Z dinamis dan tidak didukung.
+Klasifikasi **24 alfabet statis Sistem Isyarat Bahasa Indonesia (SIBI)** menggunakan ekstraksi fitur **Histogram of Oriented Gradients (HOG)** dan algoritma **Support Vector Machine (SVM)**.
 
-Alur singkat: siapkan manifest lalu `make ingest` > `make train` > `make eval`
-> `make report`, dan jalankan `make serve` + `make demo` untuk mencoba model.
+Penelitian ini membandingkan lima model klasifikasi dan menggunakan protokol evaluasi *grouped cross-validation* untuk mengurangi risiko kebocoran data akibat kemiripan gambar (*near-duplicate*).
 
-## Prasyarat
+> **Ruang lingkup:** Penelitian hanya mencakup 24 alfabet statis, yaitu A–I dan K–Y. Huruf J dan Z tidak termasuk karena melibatkan gerakan dinamis.
 
-1. Python 3.11+ (uji dengan `python --version`).
-2. `make` (GNU Make). Windows: `winget install ezwinports.make` atau
-   `choco install make`, lalu buka terminal baru.
+## Hasil Utama
 
-Semua target `make` hanyalah pembungkus perintah Python. Bila `make` tidak
-tersedia, jalankan padanannya langsung, mis.
-`python -m sibi_hogsvm.cli train --manifest manifests/manifest_sibi2.csv`.
+Model terbaik berdasarkan hasil eksperimen adalah **RBF SVM + PCA** pada skema evaluasi S3.
+
+| Metrik | Hasil |
+|---|---:|
+| Accuracy | 71,74% |
+| Macro Precision | 72,66% |
+| Macro Recall | 71,74% |
+| Macro F1-score | 71,84% |
+| Mean Macro F1 (5-fold) | 71,47% ± 2,25% |
+
+PCA dipilih terutama karena efisiensi komputasi. Peningkatan skor terhadap RBF SVM tanpa PCA sangat kecil dan tidak dapat dianggap sebagai peningkatan yang signifikan.
+
+### Perbandingan Model
+
+| Model | Accuracy | Macro F1 |
+|---|---:|---:|
+| Dummy Classifier | 2,85% | 0,98% |
+| KNN | 65,21% | 65,43% |
+| Linear SVM | 65,28% | 65,71% |
+| RBF SVM | 71,60% | 71,68% |
+| **RBF SVM + PCA** | **71,74%** | **71,84%** |
+
+Hasil di atas merupakan metrik *pooled out-of-fold* dari 1.440 prediksi validasi pada skema S3.
+
+## Dataset
+
+Penelitian menggunakan dataset:
+
+**SIBI Indonesian Sign Language Alphabet Image Dataset**  
+- Sumber: [Mendeley Data](https://doi.org/10.17632/xdn2gj38xf.1)
+- Penulis: Anik Nur Handayani dan Desi Fatkhi Azizah
+- Versi: 1 (2026)
+- Lisensi: CC BY 4.0
+- Jumlah gambar: 1.440
+- Jumlah kelas: 24
+- Jumlah gambar per kelas: 60
+- Format: JPG
+- Resolusi sumber: 900 × 900 piksel
+- Subset: `Mono_Background`
+
+Seluruh gambar telah diverifikasi terhadap manifest resmi Mendeley menggunakan SHA-256 dengan hasil kecocokan 1.440 dari 1.440 gambar.
+
+**Catatan dataset:**
+- Dataset tidak menyediakan identitas penutur.
+- Seluruh nilai `signer_id` menggunakan `unknown`.
+- Evaluasi lintas penutur (*cross-signer/LOSO*) tidak dapat diklaim dari dataset ini.
+- Dataset Kaggle yang sempat dieksplorasi merupakan sumber alternatif dan tidak digunakan dalam eksperimen utama.
+
+Sitasi dataset (APA 7):
+
+> Handayani, A. N., & Azizah, D. F. (2026). *SIBI Indonesian Sign Language Alphabet Image Dataset* (Version 1) [Data set]. Mendeley Data. https://doi.org/10.17632/xdn2gj38xf.1
+
+## Metodologi
+
+### 1. Preprocessing dan Ekstraksi Fitur
+
+Citra diproses menggunakan konfigurasi berikut:
+
+| Parameter | Nilai |
+|---|---|
+| Ukuran input | 64 × 64 piksel |
+| Color space | Grayscale |
+| HOG orientations | 9 |
+| Pixels per cell | 8 × 8 |
+| Cells per block | 2 × 2 |
+| Block normalization | L2-Hys |
+| Dimensi fitur | 1.764 |
+
+Latar belakang hijau tidak dihilangkan pada preprocessing utama. Tidak ada augmentasi yang diterapkan sebelum pembagian data.
+
+### 2. Model Klasifikasi
+
+Lima model dibandingkan:
+1. DummyClassifier sebagai baseline.
+2. K-Nearest Neighbors (KNN).
+3. Linear Support Vector Machine.
+4. RBF Support Vector Machine.
+5. RBF SVM dengan Principal Component Analysis (PCA).
+
+Pipeline model menggunakan StandardScaler, PCA (jika digunakan), dan classifier. Seluruh proses fitting dilakukan hanya pada data training di setiap fold untuk menghindari *data leakage*.
+
+### 3. Strategi Evaluasi
+
+Penelitian menggunakan dua skema evaluasi:
+
+**S3 — Evaluasi utama**
+- StratifiedGroupKFold.
+- 5 fold.
+- Random seed 42.
+- Pembagian kelompok mempertimbangkan hubungan kemiripan gambar.
+- Memastikan satu `group_id` tidak muncul sekaligus pada data training dan validation dalam fold yang sama.
+
+**S1 — Evaluasi pembanding**
+- StratifiedKFold.
+- 5 fold.
+- Random seed 42.
+- Tidak mengontrol kelompok kemiripan gambar sehingga berpotensi mengalami *near-duplicate leakage*.
+- Digunakan sebagai pembanding, bukan estimasi generalisasi utama.
+
+Empat pasangan lintas kelas dengan prioritas tinggi diperlakukan sebagai hubungan konservatif untuk mencegah pemisahan antar-fold. Pasangan tersebut belum dikonfirmasi sebagai duplikat secara visual.
+
+## Analisis Kesalahan
+
+Kesalahan klasifikasi paling banyak ditemukan pada pasangan alfabet yang memiliki kemiripan bentuk:
+
+| Pola Kesalahan | Jumlah |
+|---|---:|
+| M → N | 24 |
+| V → W | 21 |
+| W → V | 16 |
+| N → M | 12 |
+| Q → P | 12 |
+
+Keterbatasan resolusi HOG 64 × 64 piksel diduga memengaruhi kemampuan model membedakan detail posisi dan jumlah jari.
 
 ## Instalasi
 
-```powershell
+### Prasyarat
+- Python 3.12 direkomendasikan untuk mereproduksi eksperimen.
+- Git.
+- GNU Make (opsional untuk menjalankan perintah berbasis Makefile).
+
+Buat virtual environment:
+
+```bash
 python -m venv .venv
-.venv\Scripts\Activate.ps1
-make setup        # = python -m pip install -e ".[dev]"
 ```
 
-Pembanding CNN (opsional, butuh torch): `python -m pip install -e ".[cnn]"`.
-Demo live MediaPipe (opsional): `python -m pip install -e ".[live]"`.
-
-## Data sintetis dan pengujian
-
-`make test` menjalankan seluruh suite pytest, termasuk fixture sintetis
-deterministik 576 gambar (3 penutur x 24 kelas x 8 sampel) yang dibuat otomatis
-oleh `tests/conftest.py`.
+Aktifkan environment pada Windows PowerShell:
 
 ```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+Instal dependensi:
+
+```bash
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+Jika konfigurasi development menggunakan dependency group pada `pyproject.toml`, instalasi development juga dapat dilakukan melalui:
+
+```bash
+python -m pip install -e ".[dev]"
+```
+
+## Menyiapkan Dataset
+
+Unduh dataset dari [Mendeley Data](https://doi.org/10.17632/xdn2gj38xf.1).
+
+Setelah dataset tersedia secara lokal, buat manifest:
+
+```powershell
+python scripts\prepare_sibi_dataset.py `
+  --input "<folder_dataset>" `
+  --output manifests\manifest_sibi2.csv
+```
+
+Manifest utama:
+
+```text
+manifests/manifest_sibi2.csv
+```
+
+Manifest memiliki kolom:
+
+```text
+path,label,signer_id,dataset
+```
+
+Dataset mentah tidak disertakan dalam repository. Pengguna perlu mengunduh dataset secara terpisah dan menyesuaikan lokasi file sesuai struktur lokal.
+
+## Reproduksi Eksperimen
+
+Eksperimen utama menggunakan manifest SIBI #2 dan konfigurasi:
+
+```text
+configs/default.yaml
+```
+
+Urutan reproduksi eksperimen:
+
+### 1. Ekstraksi fitur HOG
+
+```powershell
+python scripts\extract_hog_stage3.py `
+  --manifest manifests\manifest_sibi2.csv `
+  --config configs\default.yaml `
+  --output data\processed\hog_features_compat
+```
+
+### 2. Menjalankan eksperimen Tahap 4
+
+```powershell
+python scripts\run_stage4_experiments.py
+```
+
+### 3. Menyimpan probabilitas prediksi out-of-fold
+
+```powershell
+python scripts\save_stage4_oof_proba.py
+```
+
+### 4. Menganalisis kesalahan klasifikasi
+
+```powershell
+python scripts\analyze_stage4_errors.py
+```
+
+Eksperimen menggunakan seed 42 dan 5 fold. Pembagian kelompok utama menggunakan assignment S3 yang tersimpan dalam artefak eksperimen.
+
+Hasil eksperimen dan artefak pendukung disimpan di direktori `artifacts/reports/` dan `data/processed/`. Direktori tersebut tidak seluruhnya disertakan dalam Git.
+
+## Pengujian
+
+Jalankan seluruh pengujian otomatis:
+
+```bash
+python -m pytest -q
+```
+
+Atau, jika GNU Make tersedia:
+
+```bash
 make test
 ```
 
-Untuk membuat fixture secara manual dan memvalidasinya:
+Pengujian mencakup validasi pipeline, preprocessing, ekstraksi HOG, pelatihan model, evaluasi, API, dan komponen demo.
 
-```powershell
-python tests\fixtures\generate_synthetic.py --out data\synthetic --seed 42
-python -m sibi_hogsvm.cli ingest data\synthetic\manifest_valid.csv
-```
+## Fitur Tambahan
 
-Keluaran: `manifest_valid.csv` (576 baris valid) plus tiga manifest negatif
-(`manifest_bad_label.csv`, `manifest_duplicate.csv`,
-`manifest_missing_file.csv`) untuk menguji penolakan validasi.
+Di luar eksperimen akademis, repository juga menyediakan komponen prototipe untuk penggunaan model:
 
-## Alur eksperimen dari nol
+- REST API untuk prediksi gambar.
+- Demo webcam.
+- Integrasi MediaPipe untuk deteksi tangan.
+- Demo teks-ke-suara.
+- Antarmuka demo berbasis Streamlit.
 
-Manifest wajib berkolom `path,label,signer_id,dataset`; `path` boleh relatif
-terhadap lokasi manifest.
+Fitur tersebut merupakan komponen implementasi tambahan. Hasil penelitian pada bagian sebelumnya tetap merujuk pada eksperimen klasifikasi citra statis, bukan evaluasi performa sistem real-time.
 
-1. **Siapkan data.** Pilih salah satu:
-   - Dataset Mendeley SIBI #2 (DOI 10.17632/xdn2gj38xf.1, CC BY 4.0):
-     unduh dari https://doi.org/10.17632/xdn2gj38xf.1 lalu jalankan
-     `python scripts\prepare_sibi_dataset.py --input <folder hasil unduhan> --output manifests\manifest_sibi2.csv`.
-   - Dataset Kaggle alternatif (tidak dipakai eksperimen utama):
-     `python scripts\download_kaggle_dataset.py`, lalu
-     `python scripts\prepare_sibi_dataset.py --input <cache> --output manifests\manifest_sibi.csv`.
-   - Rekaman sendiri dengan `signer_id` terkontrol: lihat bagian
-     [Perekam dataset](#perekam-dataset-per-penutur).
+Dokumentasi API dan demo dapat dilihat pada dokumentasi teknis yang tersedia di repository.
 
-   Reproduksi eksperimen memakai `manifests/manifest_sibi2.csv`. Manifest lama
-   `manifests/manifest_sibi.csv` adalah dataset alternatif/arsip, bukan manifest
-   eksperimen utama (lihat `manifests/README.md`).
-2. **Validasi manifest.** Cek label di luar 24 kelas, path ganda, file hilang,
-   dan gambar tidak terbaca. Gagal dengan pesan yang menyebut baris.
-
-   ```powershell
-   make ingest
-   ```
-
-3. **Latih model.** Menyimpan `model.joblib`, `config.json`, dan
-   `metrics.json` ke `artifacts/models/hogsvm-sibi-64-v1/`.
-
-   ```powershell
-   make train
-   ```
-
-4. **Evaluasi.** Random split dan LOSO berulang (3 seed) ditambahkan ke
-   `artifacts/reports/results.csv`.
-
-   ```powershell
-   make eval
-   ```
-
-5. **Laporan.** Menulis ulang `results.csv` dengan baris ringkasan mean ± std
-   dan membuat heatmap `artifacts/reports/confusion_matrix.png`.
-
-   ```powershell
-   make report
-   ```
-
-Variabel yang bisa di-override di setiap target:
-
-```powershell
-make train CONFIG=configs/ablation_hog.yaml
-make eval MANIFEST=manifests/manifest_sibi2.csv RESULTS=artifacts/reports/results_sibi.csv
-make report RESULTS=artifacts/reports/results_sibi.csv
-make serve MODEL=artifacts/models/hogsvm-sibi-64-v1 PORT=8080
-```
-
-Default: `MANIFEST=manifests/manifest_sibi2.csv`,
-`CONFIG=configs/default.yaml`, `MODEL=artifacts/models/hogsvm-sibi-64-v1`,
-`RESULTS=artifacts/reports/results.csv`, `HOST=127.0.0.1`, `PORT=8000`.
-
-### Catatan validitas
-
-Dataset SIBI publik yang dipakai saat ini tidak mencantumkan identitas
-penutur; seluruh manifest memakai `signer_id=unknown`. Pada kondisi itu LOSO
-tidak sah sebagai klaim lintas penutur, dan `make eval` hanya melaporkan skor
-random split sebagai pembanding. Jangan membuat `signer_id` palsu. Untuk klaim
-lintas penutur, rekam data tambahan (bagian berikut) atau gunakan evaluasi
-lintas dataset (`sibi-hogsvm cross`).
-
-## Perekam dataset per penutur
-
-`scripts/collect_dataset.py` merekam ROI tangan lewat webcam dengan
-`signer_id` dan `dataset_name` terkontrol, menulis ke
-`data/raw/{dataset}/{signer_id}/{huruf}/` untuk 24 kelas statis.
-
-```powershell
-python scripts\collect_dataset.py
-python scripts\collect_dataset.py --dataset sibi_custom --signer signer_01 --mirror
-```
-
-Kontrol jendela: **SPACE** = burst 30 frame (jeda 100 ms, pindah ke huruf
-berikutnya), **s** = satu foto, **n/p** = huruf berikutnya/sebelumnya,
-**q** = keluar. Opsi lain: `--camera`, `--roi-size`, `--burst-count`,
-`--burst-interval-ms`, `--consent y`. Setiap sesi menulis satu baris ke
-`data/raw/{dataset}/consent_log.csv` tanpa data pribadi.
-
-Di akhir sesi skrip membangun ulang `data/raw/{dataset}/manifest.csv` untuk
-semua penutur di folder tersebut, sehingga langsung bisa dipakai:
-
-```powershell
-make ingest MANIFEST=data/raw/sibi_custom/manifest.csv
-make train MANIFEST=data/raw/sibi_custom/manifest.csv
-make eval MANIFEST=data/raw/sibi_custom/manifest.csv
-```
-
-
-## REST API
-
-```powershell
-make serve        # uvicorn, default http://127.0.0.1:8000
-```
-
-Endpoint: `GET /health`, `GET /v1/labels`, `GET /v1/models`,
-`POST /v1/predict` (multipart `file`, `model_id`, `top_k`, `crop`).
-Kontrak lengkap dan kode error ada di `API Contract SIBI ASL HOG-SVM Service.md`.
-
-```powershell
-curl.exe -F "file=@contoh.jpg" -F "top_k=3" http://127.0.0.1:8000/v1/predict
-```
-
-## Demo webcam live (teks-ke-suara)
-
-Demo utama: deteksi tangan otomatis **MediaPipe Hands** (kotak mengikuti
-tangan di mana saja, padding 20%) lalu **HOG + SVM** sebagai klasifier. Gestur
-ditahan ~1.2 detik, huruf terkunci, masuk ke teks, dan langsung diucapkan
-`AsyncTTSEngine` tanpa klik tombol. Tanpa tangan, layar menampilkan
-`Menunggu tangan...` dan SVM tidak dipanggil.
-
-```powershell
-python -m pip install -e ".[live]"   # mediapipe + streamlit-webrtc
-make demo                            # OpenCV live, target utama ~30 FPS
-```
-
-Model dimuat otomatis dari `artifacts/models/` (default
-`hogsvm-sibi-64-v1`, atau `.joblib` terbaru). Bila belum ada, demo berhenti
-dengan pesan `Jalankan make train`. Kontrol: `q` keluar, `m` mute, `1/2` mode
-huruf/kata, SPASI spasi, BACKSPACE hapus huruf, `c` bersihkan, ENTER baca.
-
-Demo web Streamlit memakai `webrtc_streamer` (bukan snapshot `camera_input`)
-dengan pipeline yang sama di server:
-
-```powershell
-make demo-web                        # http://localhost:8501
-```
-
-`make demo-web` butuh `streamlit-webrtc`; bila belum terpasang, halaman
-menampilkan perintah `python -m pip install -e ".[live]"` dan mode unggah
-gambar tetap tersedia sebagai cadangan. API (`make serve`) hanya diperlukan
-untuk mode unggah/uji `POST /v1/predict`; mode live memakai model lokal.
-
-
-## Perintah eksperimen tambahan
-
-```powershell
-sibi-hogsvm cross --train-manifest manifests\manifest_sibi2.csv --test-manifest manifests\manifest_asl.csv --train-dataset sibi --test-dataset asl
-sibi-hogsvm baseline-knn --train-manifest manifests\manifest_sibi2.csv --test-manifest manifests\manifest_asl.csv
-sibi-hogsvm ablate --manifest manifests\manifest_sibi2.csv --dataset sibi
-sibi-hogsvm baseline-cnn --train-manifest manifests\manifest_sibi2.csv --test-manifest manifests\manifest_asl.csv
-python scripts\cache_hog_features.py --manifest manifests\manifest_sibi2.csv --config configs\default.yaml
-python scripts\visualize_pipeline.py --image contoh.png
-```
-
-Augmentasi dikonfigurasi lewat `augmentation` di YAML (nonaktif default;
-`horizontal_flip` tersedia sebagai opsi).
-
-## Struktur singkat
+## Struktur Repository
 
 ```text
-src/sibi_hogsvm/     CLI, config, train/eval/report, API, demo Streamlit
-src/preprocessing/   loader, HOG, augmentasi
-scripts/             unduh/inventaris dataset, perekam, cache, demo webcam
-manifests/           manifest eksperimen (manifest_sibi2.csv) + catatan README
-docs/                LAPORAN_AKADEMIS.md (salinan laporan)
-configs/             default.yaml, ablation_hog.yaml
-tests/               suite pytest + fixture sintetis
-artifacts/           model, metrik, laporan (tidak masuk git)
+sibi-asl-hog-svm/
+├── configs/
+│   ├── default.yaml
+│   └── ablation_hog.yaml
+├── data/
+│   └── synthetic/
+├── docs/
+│   └── LAPORAN_AKADEMIS.md
+├── manifests/
+│   ├── manifest_sibi2.csv
+│   └── README.md
+├── scripts/
+│   ├── audit_sibi2_quality.py
+│   ├── extract_hog_stage3.py
+│   ├── run_stage4_experiments.py
+│   ├── save_stage4_oof_proba.py
+│   ├── analyze_stage4_errors.py
+│   └── ...
+├── src/
+│   └── ...
+├── tests/
+├── .gitignore
+├── Makefile
+├── pyproject.toml
+├── requirements.txt
+└── README.md
 ```
 
-Dataset besar, model, dan hasil olahan tidak dimasukkan ke git. Laporan akademis
-tersedia di `docs/LAPORAN_AKADEMIS.md` (salinan dari
-`artifacts/reports/LAPORAN_AKADEMIS.md`).
+## Keterbatasan
 
+1. Identitas penutur tidak tersedia sehingga generalisasi lintas penutur belum dapat dievaluasi.
+2. Dataset hanya menggunakan latar belakang hijau polos.
+3. Resolusi HOG 64 × 64 dapat menghilangkan detail kecil pada posisi jari.
+4. Parameter model belum melalui proses hyperparameter tuning.
+5. Empat pasangan lintas kelas prioritas tinggi masih memerlukan verifikasi visual.
+6. Hasil klasifikasi citra statis tidak otomatis merepresentasikan performa pengenalan gestur secara real-time.
+
+## Pengembangan Selanjutnya
+
+Beberapa pengembangan yang dapat dilakukan:
+- Menguji resolusi HOG yang lebih tinggi, misalnya 128 × 128.
+- Melakukan hyperparameter tuning dengan tetap menjaga pemisahan data pada outer fold.
+- Mengumpulkan dataset dengan identitas penutur untuk evaluasi LOSO.
+- Menguji model pada latar belakang yang lebih beragam.
+- Melakukan verifikasi visual terhadap pasangan lintas kelas yang masih belum pasti.
+
+## Dokumentasi
+
+- Laporan akademis: [`docs/LAPORAN_AKADEMIS.md`](docs/LAPORAN_AKADEMIS.md)
+- Informasi dataset: [`DATASETS.md`](DATASETS.md)
+- Dokumentasi manifest: [`manifests/README.md`](manifests/README.md)
+
+## Penggunaan AI
+
+AI digunakan sebagai alat bantu dalam eksplorasi dan audit dataset, pencarian dataset alternatif, pengembangan dan eksekusi script eksperimen, pemeriksaan reproducibility, serta penyusunan dokumentasi.
+
+Keputusan metodologis dan hasil eksperimen didasarkan pada spesifikasi penelitian serta artefak eksperimen yang tercatat. Rincian penggunaan AI tersedia pada Lampiran A laporan akademis.
+
+## Lisensi
+
+Dataset yang digunakan berasal dari Mendeley Data dengan lisensi CC BY 4.0. Lisensi dataset tidak otomatis menentukan lisensi kode dalam repository. Periksa file `LICENSE` untuk ketentuan penggunaan kode proyek.
