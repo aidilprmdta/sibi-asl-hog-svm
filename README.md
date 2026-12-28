@@ -1,26 +1,24 @@
 # SIBI HOG-SVM
 
-Klasifikasi **24 alfabet statis Sistem Isyarat Bahasa Indonesia (SIBI)** menggunakan ekstraksi fitur **Histogram of Oriented Gradients (HOG)** dan algoritma **Support Vector Machine (SVM)**.
+Klasifikasi **24 alfabet statis Sistem Isyarat Bahasa Indonesia (SIBI)** menggunakan fitur **Histogram of Oriented Gradients (HOG)** dan **Support Vector Machine (SVM)**.
 
-Penelitian ini membandingkan lima model klasifikasi dan menggunakan protokol evaluasi *grouped cross-validation* untuk mengurangi risiko kebocoran data akibat kemiripan gambar (*near-duplicate*).
+Penelitian membandingkan lima model dan mengevaluasi pengaruh pembagian data biasa versus pembagian berkelompok yang mempertimbangkan kemiripan citra (*near-duplicate*).
 
-> **Ruang lingkup:** Penelitian hanya mencakup 24 alfabet statis, yaitu A–I dan K–Y. Huruf J dan Z tidak termasuk karena melibatkan gerakan dinamis.
+> **Ruang lingkup:** A–I dan K–Y (24 kelas). Huruf J dan Z tidak termasuk karena melibatkan gerakan dinamis. Proyek ini mengklasifikasikan citra alfabet statis, bukan menerjemahkan bahasa isyarat secara penuh.
 
-## Hasil Utama
+## Hasil eksperimen
 
-Model terbaik berdasarkan hasil eksperimen adalah **RBF SVM + PCA** pada skema evaluasi S3.
+Model dengan hasil terbaik pada evaluasi utama S3 adalah **RBF SVM + PCA**.
 
-| Metrik | Hasil |
+| Metrik pooled out-of-fold | Hasil |
 |---|---:|
 | Accuracy | 71,74% |
-| Macro Precision | 72,66% |
-| Macro Recall | 71,74% |
+| Macro precision | 72,66% |
+| Macro recall | 71,74% |
 | Macro F1-score | 71,84% |
-| Mean Macro F1 (5-fold) | 71,47% ± 2,25% |
+| Mean macro F1 antar-fold | 71,47% ± 2,25% |
 
-PCA dipilih terutama karena efisiensi komputasi. Peningkatan skor terhadap RBF SVM tanpa PCA sangat kecil dan tidak dapat dianggap sebagai peningkatan yang signifikan.
-
-### Perbandingan Model
+### Perbandingan model pada S3
 
 | Model | Accuracy | Macro F1 |
 |---|---:|---:|
@@ -30,90 +28,82 @@ PCA dipilih terutama karena efisiensi komputasi. Peningkatan skor terhadap RBF S
 | RBF SVM | 71,60% | 71,68% |
 | **RBF SVM + PCA** | **71,74%** | **71,84%** |
 
-Hasil di atas merupakan metrik *pooled out-of-fold* dari 1.440 prediksi validasi pada skema S3.
+Angka tersebut merupakan hasil prediksi *out-of-fold* dari lima fold pada 1.440 citra. PCA dipilih terutama untuk efisiensi representasi fitur; selisih skor terhadap RBF SVM tanpa PCA kecil dan tidak boleh ditafsirkan sebagai peningkatan yang signifikan secara statistik.
 
 ## Dataset
 
-Penelitian menggunakan dataset:
+Dataset utama berasal dari Mendeley Data:
 
-**SIBI Indonesian Sign Language Alphabet Image Dataset**  
-- Sumber: [Mendeley Data](https://doi.org/10.17632/xdn2gj38xf.1)
-- Penulis: Anik Nur Handayani dan Desi Fatkhi Azizah
-- Versi: 1 (2026)
-- Lisensi: CC BY 4.0
-- Jumlah gambar: 1.440
-- Jumlah kelas: 24
-- Jumlah gambar per kelas: 60
-- Format: JPG
-- Resolusi sumber: 900 × 900 piksel
-- Subset: `Mono_Background`
+- **Judul:** *SIBI Indonesian Sign Language Alphabet Image Dataset for Hand Gesture Recognition*
+- **Penulis:** Anik Nur Handayani dan Desi Fatkhi Azizah
+- **Versi:** 1 (2026)
+- **DOI:** [10.17632/xdn2gj38xf.1](https://doi.org/10.17632/xdn2gj38xf.1)
+- **Lisensi:** CC BY 4.0
+- **Subset:** `Mono_Background`
+- **Jumlah:** 1.440 citra, 24 kelas, 60 citra per kelas
+- **Format:** JPG
+- **Resolusi sumber:** 3000 × 3000, 250 × 250, dan 150 × 150 piksel
 
-Seluruh gambar telah diverifikasi terhadap manifest resmi Mendeley menggunakan SHA-256 dengan hasil kecocokan 1.440 dari 1.440 gambar.
+Integritas berkas lokal telah diperiksa terhadap manifest resmi menggunakan SHA-256; seluruh 1.440 citra cocok.
 
-**Catatan dataset:**
-- Dataset tidak menyediakan identitas penutur.
-- Seluruh nilai `signer_id` menggunakan `unknown`.
-- Evaluasi lintas penutur (*cross-signer/LOSO*) tidak dapat diklaim dari dataset ini.
-- Dataset Kaggle yang sempat dieksplorasi merupakan sumber alternatif dan tidak digunakan dalam eksperimen utama.
+Dataset tidak menyediakan identitas penutur. Karena seluruh `signer_id` bernilai `unknown`, penelitian ini **tidak melakukan dan tidak mengklaim evaluasi lintas penutur (cross-signer/LOSO)**. Pembagian berkelompok pada S3 mengendalikan kelompok citra yang mirip, bukan kelompok penutur.
 
-Sitasi dataset (APA 7):
+Dataset Kaggle `alvinbintang/sibi-dataset` pernah ditinjau sebagai alternatif, tetapi **tidak digunakan** dalam eksperimen utama.
 
-> Handayani, A. N., & Azizah, D. F. (2026). *SIBI Indonesian Sign Language Alphabet Image Dataset* (Version 1) [Data set]. Mendeley Data. https://doi.org/10.17632/xdn2gj38xf.1
+**Sitasi dataset:**
 
-## Metodologi
+> Handayani, A. N., & Azizah, D. F. (2026). *SIBI Indonesian Sign Language Alphabet Image Dataset for Hand Gesture Recognition* (Version 1) [Data set]. Mendeley Data. https://doi.org/10.17632/xdn2gj38xf.1
 
-### 1. Preprocessing dan Ekstraksi Fitur
+## Metode
 
-Citra diproses menggunakan konfigurasi berikut:
+### Preprocessing dan HOG
 
-| Parameter | Nilai |
+| Parameter | Konfigurasi |
 |---|---|
-| Ukuran input | 64 × 64 piksel |
-| Color space | Grayscale |
-| HOG orientations | 9 |
+| Ukuran citra masukan | 64 × 64 piksel |
+| Grayscale | Ya |
+| Orientations | 9 |
 | Pixels per cell | 8 × 8 |
 | Cells per block | 2 × 2 |
 | Block normalization | L2-Hys |
-| Dimensi fitur | 1.764 |
+| Jumlah fitur | 1.764 |
 
-Latar belakang hijau tidak dihilangkan pada preprocessing utama. Tidak ada augmentasi yang diterapkan sebelum pembagian data.
+Latar belakang hijau dipertahankan pada preprocessing utama. Fitur HOG diekstraksi dari citra grayscale.
 
-### 2. Model Klasifikasi
+### Model
 
 Lima model dibandingkan:
-1. DummyClassifier sebagai baseline.
+
+1. Dummy Classifier sebagai baseline.
 2. K-Nearest Neighbors (KNN).
-3. Linear Support Vector Machine.
-4. RBF Support Vector Machine.
-5. RBF SVM dengan Principal Component Analysis (PCA).
+3. Linear SVM.
+4. RBF SVM.
+5. RBF SVM dengan PCA 95%.
 
-Pipeline model menggunakan StandardScaler, PCA (jika digunakan), dan classifier. Seluruh proses fitting dilakukan hanya pada data training di setiap fold untuk menghindari *data leakage*.
+StandardScaler dan PCA (bila digunakan) di-fit hanya pada bagian training setiap fold.
 
-### 3. Strategi Evaluasi
+### Protokol evaluasi
 
-Penelitian menggunakan dua skema evaluasi:
+Eksperimen menggunakan lima fold dan seed 42.
 
-**S3 — Evaluasi utama**
-- StratifiedGroupKFold.
-- 5 fold.
-- Random seed 42.
-- Pembagian kelompok mempertimbangkan hubungan kemiripan gambar.
-- Memastikan satu `group_id` tidak muncul sekaligus pada data training dan validation dalam fold yang sama.
+| Skema | Pembagian | Peran |
+|---|---|---|
+| **S3** | Grouped stratified 5-fold; kelompok near-duplicate tidak dipisah antara train dan validation | Evaluasi utama |
+| S1 | StratifiedKFold 5-fold tanpa pengelompokan kemiripan | Pembanding tambahan; berisiko mengalami near-duplicate leakage |
 
-**S1 — Evaluasi pembanding**
-- StratifiedKFold.
-- 5 fold.
-- Random seed 42.
-- Tidak mengontrol kelompok kemiripan gambar sehingga berpotensi mengalami *near-duplicate leakage*.
-- Digunakan sebagai pembanding, bukan estimasi generalisasi utama.
+S3 dibuat menggunakan algoritma greedy grouped-stratified khusus pada proyek ini, bukan implementasi langsung `StratifiedGroupKFold` dari scikit-learn. Kelompok dibentuk dari pasangan temporal duplikat dan pasangan citra serupa yang lolos pemeriksaan kuantitatif. Empat pasangan lintas kelas prioritas tinggi juga diperlakukan sebagai batas pengelompokan konservatif; pasangan tersebut belum dipastikan sebagai duplikat secara visual.
 
-Empat pasangan lintas kelas dengan prioritas tinggi diperlakukan sebagai hubungan konservatif untuk mencegah pemisahan antar-fold. Pasangan tersebut belum dikonfirmasi sebagai duplikat secara visual.
+### Posisi terhadap penelitian terdahulu
 
-## Analisis Kesalahan
+Penelitian terdahulu tentang HOG-SVM, klasifikasi alfabet SIBI/ASL, dan evaluasi lintas penutur digunakan sebagai landasan serta pembanding metodologis. Hasil dari penelitian dengan dataset, jumlah penutur, dan protokol evaluasi berbeda tidak dibandingkan sebagai angka yang setara secara langsung.
 
-Kesalahan klasifikasi paling banyak ditemukan pada pasangan alfabet yang memiliki kemiripan bentuk:
+Literatur tentang evaluasi lintas penutur memberi konteks bahwa performa dapat berubah ketika model diuji pada penutur yang tidak dijumpai saat pelatihan. Namun, karena dataset penelitian ini tidak menyediakan identitas penutur, temuan tersebut dibahas sebagai konteks literatur dan bukan sebagai hasil eksperimen penelitian ini.
 
-| Pola Kesalahan | Jumlah |
+## Analisis kesalahan
+
+Kesalahan yang sering muncul melibatkan alfabet dengan bentuk tangan yang mirip, antara lain:
+
+| Label sebenarnya → prediksi | Jumlah |
 |---|---:|
 | M → N | 24 |
 | V → W | 21 |
@@ -121,198 +111,147 @@ Kesalahan klasifikasi paling banyak ditemukan pada pasangan alfabet yang memilik
 | N → M | 12 |
 | Q → P | 12 |
 
-Keterbatasan resolusi HOG 64 × 64 piksel diduga memengaruhi kemampuan model membedakan detail posisi dan jumlah jari.
+Jumlah tersebut merupakan hitungan arah kesalahan dari prediksi out-of-fold model RBF SVM + PCA pada S3. Kemiripan bentuk dan hilangnya detail saat citra direduksi menjadi 64 × 64 piksel merupakan kemungkinan faktor; hal ini tidak membuktikan penyebab tunggal kesalahan.
 
 ## Instalasi
 
-### Prasyarat
-- Python 3.12 direkomendasikan untuk mereproduksi eksperimen.
-- Git.
-- GNU Make (opsional untuk menjalankan perintah berbasis Makefile).
-
-Buat virtual environment:
+Persyaratan: Python 3.11 atau lebih baru. Python 3.12 digunakan dalam lingkungan eksperimen.
 
 ```bash
+git clone https://github.com/aidilprmdta/sibi-asl-hog-svm.git
+cd sibi-asl-hog-svm
+
 python -m venv .venv
 ```
 
-Aktifkan environment pada Windows PowerShell:
+Aktifkan virtual environment:
 
+**Windows PowerShell**
 ```powershell
 .\.venv\Scripts\Activate.ps1
 ```
 
-Instal dependensi:
+**Linux/macOS**
+```bash
+source .venv/bin/activate
+```
+
+Instal dependensi proyek dan perangkat pengujian:
 
 ```bash
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-Jika konfigurasi development menggunakan dependency group pada `pyproject.toml`, instalasi development juga dapat dilakukan melalui:
-
-```bash
 python -m pip install -e ".[dev]"
 ```
 
-## Menyiapkan Dataset
+## Menyiapkan dataset
 
-Unduh dataset dari [Mendeley Data](https://doi.org/10.17632/xdn2gj38xf.1).
+1. Unduh dataset dari [Mendeley Data](https://doi.org/10.17632/xdn2gj38xf.1).
+2. Ekstrak dataset dan temukan folder `Mono_Background`.
+3. Buat manifest lokal:
 
-Setelah dataset tersedia secara lokal, buat manifest:
-
+**Windows PowerShell**
 ```powershell
-python scripts\prepare_sibi_dataset.py `
-  --input "<folder_dataset>" `
-  --output manifests\manifest_sibi2.csv
+python scripts\prepare_sibi_dataset.py --input "<folder_dataset>" --output manifests\manifest_sibi2.csv
 ```
 
-Manifest utama:
-
-```text
-manifests/manifest_sibi2.csv
+**Linux/macOS**
+```bash
+python scripts/prepare_sibi_dataset.py --input "<folder_dataset>" --output manifests/manifest_sibi2.csv
 ```
 
-Manifest memiliki kolom:
+Manifest eksperimen utama adalah `manifests/manifest_sibi2.csv`. Dataset mentah tidak disimpan di repository. Pastikan path pada manifest sesuai dengan lokasi citra di komputer yang menjalankan eksperimen.
 
-```text
-path,label,signer_id,dataset
+## Reproduksibilitas
+
+Konfigurasi HOG dan preprocessing utama berada di `configs/default.yaml`. Cache fitur, pembagian fold, dan hasil eksperimen disimpan sebagai artefak lokal dan tidak seluruhnya dilacak Git.
+
+Ekstraksi fitur HOG:
+
+```bash
+python scripts/extract_hog_stage3.py \
+  --manifest manifests/manifest_sibi2.csv \
+  --config configs/default.yaml \
+  --output data/processed/hog_features
 ```
 
-Dataset mentah tidak disertakan dalam repository. Pengguna perlu mengunduh dataset secara terpisah dan menyesuaikan lokasi file sesuai struktur lokal.
+Skrip eksperimen tahap lanjut menggunakan cache fitur dan artefak pembagian fold yang dihasilkan pada tahapan audit/pembentukan fold. Contohnya, `scripts/run_stage4_experiments.py` membaca:
 
-## Reproduksi Eksperimen
+- `data/processed/hog_features/hog_64_890252690d82_X.npy`
+- `data/processed/hog_features/hog_64_890252690d82_y.npy`
+- `artifacts/reports/sibi2_stage35_fold_assignments.json`
 
-Eksperimen utama menggunakan manifest SIBI #2 dan konfigurasi:
-
-```text
-configs/default.yaml
-```
-
-Urutan reproduksi eksperimen:
-
-### 1. Ekstraksi fitur HOG
-
-```powershell
-python scripts\extract_hog_stage3.py `
-  --manifest manifests\manifest_sibi2.csv `
-  --config configs\default.yaml `
-  --output data\processed\hog_features_compat
-```
-
-### 2. Menjalankan eksperimen Tahap 4
-
-```powershell
-python scripts\run_stage4_experiments.py
-```
-
-### 3. Menyimpan probabilitas prediksi out-of-fold
-
-```powershell
-python scripts\save_stage4_oof_proba.py
-```
-
-### 4. Menganalisis kesalahan klasifikasi
-
-```powershell
-python scripts\analyze_stage4_errors.py
-```
-
-Eksperimen menggunakan seed 42 dan 5 fold. Pembagian kelompok utama menggunakan assignment S3 yang tersimpan dalam artefak eksperimen.
-
-Hasil eksperimen dan artefak pendukung disimpan di direktori `artifacts/reports/` dan `data/processed/`. Direktori tersebut tidak seluruhnya disertakan dalam Git.
+Berkas-berkas tersebut tidak disediakan sebagai bagian dari clone repository. Karena itu, menjalankan skrip tahap lanjut memerlukan artefak eksperimen yang sesuai; ekstraksi fitur saja belum cukup untuk mereproduksi hasil tabel di atas. Jangan membuat atau mengganti assignment fold tanpa mendokumentasikan ulang protokolnya.
 
 ## Pengujian
 
-Jalankan seluruh pengujian otomatis:
+Jalankan pengujian otomatis:
 
 ```bash
 python -m pytest -q
 ```
 
-Atau, jika GNU Make tersedia:
+Atau gunakan target Makefile:
 
 ```bash
 make test
 ```
 
-Pengujian mencakup validasi pipeline, preprocessing, ekstraksi HOG, pelatihan model, evaluasi, API, dan komponen demo.
+## Komponen tambahan
 
-## Fitur Tambahan
+Repository juga memuat prototipe pendukung:
 
-Di luar eksperimen akademis, repository juga menyediakan komponen prototipe untuk penggunaan model:
-
-- REST API untuk prediksi gambar.
+- REST API untuk prediksi citra.
 - Demo webcam.
 - Integrasi MediaPipe untuk deteksi tangan.
 - Demo teks-ke-suara.
-- Antarmuka demo berbasis Streamlit.
+- Antarmuka demo Streamlit.
 
-Fitur tersebut merupakan komponen implementasi tambahan. Hasil penelitian pada bagian sebelumnya tetap merujuk pada eksperimen klasifikasi citra statis, bukan evaluasi performa sistem real-time.
+Komponen tersebut merupakan fitur demonstrasi tambahan. Metrik penelitian di atas berasal dari evaluasi klasifikasi citra statis, bukan pengujian sistem real-time atau penerjemahan bahasa isyarat secara utuh.
 
-Dokumentasi API dan demo dapat dilihat pada dokumentasi teknis yang tersedia di repository.
-
-## Struktur Repository
+## Struktur repository
 
 ```text
-sibi-asl-hog-svm/
-├── configs/
-│   ├── default.yaml
-│   └── ablation_hog.yaml
-├── data/
-│   └── synthetic/
-├── docs/
-│   └── LAPORAN_AKADEMIS.md
-├── manifests/
-│   ├── manifest_sibi2.csv
-│   └── README.md
-├── scripts/
-│   ├── audit_sibi2_quality.py
-│   ├── extract_hog_stage3.py
-│   ├── run_stage4_experiments.py
-│   ├── save_stage4_oof_proba.py
-│   ├── analyze_stage4_errors.py
-│   └── ...
-├── src/
-│   └── ...
-├── tests/
-├── .gitignore
+.
+├── configs/       # Konfigurasi preprocessing dan HOG
+├── data/          # Data lokal dan cache; tidak seluruhnya dilacak Git
+├── docs/          # Dokumen akademis
+├── manifests/     # Manifest dataset
+├── scripts/       # Audit dataset dan eksperimen
+├── src/           # Implementasi pipeline, API, dan demo
+├── tests/         # Pengujian otomatis
+├── DATASETS.md    # Asal-usul dan keterbatasan dataset
 ├── Makefile
 ├── pyproject.toml
-├── requirements.txt
 └── README.md
 ```
 
 ## Keterbatasan
 
-1. Identitas penutur tidak tersedia sehingga generalisasi lintas penutur belum dapat dievaluasi.
-2. Dataset hanya menggunakan latar belakang hijau polos.
-3. Resolusi HOG 64 × 64 dapat menghilangkan detail kecil pada posisi jari.
-4. Parameter model belum melalui proses hyperparameter tuning.
-5. Empat pasangan lintas kelas prioritas tinggi masih memerlukan verifikasi visual.
-6. Hasil klasifikasi citra statis tidak otomatis merepresentasikan performa pengenalan gestur secara real-time.
+1. Identitas penutur tidak tersedia; generalisasi lintas penutur belum diuji.
+2. Dataset utama menggunakan latar belakang yang relatif seragam.
+3. Resolusi HOG 64 × 64 berpotensi menghilangkan detail posisi jari.
+4. Hasil yang dilaporkan terbatas pada 24 alfabet statis.
+5. Empat pasangan lintas kelas prioritas tinggi merupakan pengelompokan konservatif dan masih memerlukan pemeriksaan visual.
+6. Hasil dari dataset ini tidak otomatis mewakili performa pada penutur, kondisi pencahayaan, latar, atau perangkat kamera yang berbeda.
 
-## Pengembangan Selanjutnya
+## Pengembangan berikutnya
 
-Beberapa pengembangan yang dapat dilakukan:
-- Menguji resolusi HOG yang lebih tinggi, misalnya 128 × 128.
-- Melakukan hyperparameter tuning dengan tetap menjaga pemisahan data pada outer fold.
-- Mengumpulkan dataset dengan identitas penutur untuk evaluasi LOSO.
-- Menguji model pada latar belakang yang lebih beragam.
-- Melakukan verifikasi visual terhadap pasangan lintas kelas yang masih belum pasti.
+- Mengumpulkan citra dari beberapa penutur dengan identitas penutur yang dianonimkan untuk evaluasi cross-signer/LOSO.
+- Menguji variasi latar belakang, pencahayaan, dan perangkat kamera.
+- Mengevaluasi resolusi serta konfigurasi HOG yang berbeda.
+- Melakukan tuning hyperparameter dengan validasi bersarang atau prosedur yang mencegah kebocoran antar-fold.
+- Memeriksa secara visual pasangan lintas kelas yang digunakan sebagai batas pengelompokan.
 
 ## Dokumentasi
 
-- Laporan akademis: [`docs/LAPORAN_AKADEMIS.md`](docs/LAPORAN_AKADEMIS.md)
-- Informasi dataset: [`DATASETS.md`](DATASETS.md)
-- Dokumentasi manifest: [`manifests/README.md`](manifests/README.md)
+- [Informasi dataset](DATASETS.md)
+- [Dokumentasi manifest](manifests/README.md)
+- [Laporan akademis](docs/LAPORAN_AKADEMIS.md)
 
 ## Penggunaan AI
 
-AI digunakan sebagai alat bantu dalam eksplorasi dan audit dataset, pencarian dataset alternatif, pengembangan dan eksekusi script eksperimen, pemeriksaan reproducibility, serta penyusunan dokumentasi.
-
-Keputusan metodologis dan hasil eksperimen didasarkan pada spesifikasi penelitian serta artefak eksperimen yang tercatat. Rincian penggunaan AI tersedia pada Lampiran A laporan akademis.
+AI digunakan sebagai alat bantu dalam eksplorasi literatur/dataset, audit kualitas data, pengembangan dan pemeriksaan skrip, serta penyusunan dokumentasi. Keputusan metodologis dan interpretasi hasil tetap perlu ditinjau berdasarkan sumber dan artefak penelitian. Rincian penggunaan AI dicatat pada laporan akademis.
 
 ## Lisensi
 
-Dataset yang digunakan berasal dari Mendeley Data dengan lisensi CC BY 4.0. Lisensi dataset tidak otomatis menentukan lisensi kode dalam repository. Periksa file `LICENSE` untuk ketentuan penggunaan kode proyek.
+Dataset Mendeley Data menggunakan lisensi CC BY 4.0. Lisensi dataset tidak otomatis menentukan lisensi kode proyek. Ketentuan penggunaan kode mengikuti file `LICENSE` di repository.
